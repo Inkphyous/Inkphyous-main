@@ -10,7 +10,9 @@ import { getMessaging, getToken } from "firebase/messaging";
 import { db } from "@/lib/firebase";
 import AdminSizeChart from "@/components/admin/AdminSizeChart";
 import AdminLegalities from "@/components/admin/AdminLegalities";
-import { FileText, Ruler } from "lucide-react";
+import AdminCoupons from "@/components/admin/AdminCoupons";
+import AdminHistory from "@/components/admin/AdminHistory";
+import { FileText, Ruler, Tag, History } from "lucide-react";
 
 const ALL_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"];
 const COLOR_PALETTE = [
@@ -1257,6 +1259,20 @@ export default function AdminPage() {
           <FileText size={14} />
           Legalities
         </button>
+        <button
+          className={`admin-sidebar__btn ${activeTab === "coupons" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("coupons")}
+        >
+          <Tag size={14} />
+          Coupons
+        </button>
+        <button
+          className={`admin-sidebar__btn ${activeTab === "history" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("history")}
+        >
+          <History size={14} />
+          History
+        </button>
         <div style={{ flexGrow: 1 }} />
         <button
           className="admin-sidebar__btn"
@@ -1271,6 +1287,8 @@ export default function AdminPage() {
       <main className="admin-main">
         {activeTab === "size_chart" && <AdminSizeChart />}
         {activeTab === "legalities" && <AdminLegalities />}
+        {activeTab === "coupons" && <AdminCoupons idToken={idToken} />}
+        {activeTab === "history" && <AdminHistory idToken={idToken} />}
         
         {activeTab === "products" && (
           <section>

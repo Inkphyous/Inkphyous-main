@@ -67,6 +67,7 @@ export function StoreProvider({ children }) {
   const [cartLoading, setCartLoading] = useState(true);
   const [lastAddedItem, setLastAddedItem] = useState(null);
   const [wishlistItems, setWishlistItems] = useState([]);
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
 
   const [language, setLanguage] = useState("en");
   const [showIntroState, setShowIntroState] = useState(true);
@@ -626,6 +627,8 @@ export function StoreProvider({ children }) {
     updateQuantity,
     editCartItem,
     cartTotal,
+    appliedCoupon,
+    setAppliedCoupon,
     lastAddedItem,
 
     wishlistItems,

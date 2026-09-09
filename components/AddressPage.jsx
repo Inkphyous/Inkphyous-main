@@ -4,11 +4,11 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "./providers/StoreProvider";
 import AddressForm from "./AddressForm";
-import { ArrowLeft, MapPin, Plus, Check } from "lucide-react";
+import { ArrowLeft, MapPin, Plus, Check, Tag } from "lucide-react";
 
 export default function AddressPage() {
   const router = useRouter();
-  const { user, userData, authLoading, requireAuth, cartItems, cartTotal } = useStore();
+  const { user, userData, authLoading, requireAuth, cartItems, cartTotal, appliedCoupon, setAppliedCoupon } = useStore();
 
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [loadingAddresses, setLoadingAddresses] = useState(true);
@@ -19,6 +19,11 @@ export default function AddressPage() {
   const [showBillingForm, setShowBillingForm] = useState(false);
   const [billingName, setBillingName] = useState("");
   const [initiatingPayment, setInitiatingPayment] = useState(false);
+
+  // Coupon state
+  const [couponCodeInput, setCouponCodeInput] = useState("");
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [couponError, setCouponError] = useState("");
 
   useEffect(() => {
     if (authLoading) return;
@@ -99,6 +104,38 @@ export default function AddressPage() {
     setShowBillingForm(false);
   };
 
+  const handleApplyCoupon = async () => {
+    if (!couponCodeInput.trim()) return;
+    setApplyingCoupon(true);
+    setCouponError("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code: couponCodeInput }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (cartTotal < (data.coupon.minCartValue || 0)) {
+          setCouponError(`Min cart value for this coupon is ₹${data.coupon.minCartValue}`);
+          setAppliedCoupon(null);
+        } else {
+          setAppliedCoupon(data.coupon);
+          setCouponError("");
+        }
+      } else {
+        setCouponError(data.error || "Invalid coupon");
+        setAppliedCoupon(null);
+      }
+    } catch (err) {
+      console.error("Failed to apply coupon:", err);
+      setCouponError("Failed to apply coupon.");
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
   const getSelectedAddress = () => {
     return savedAddresses.find((a) => a.id === selectedShippingId);
   };
@@ -148,6 +185,7 @@ export default function AddressPage() {
             ...finalBillingAddress,
             formattedAddress: formatAddress(finalBillingAddress),
           },
+          couponCode: appliedCoupon?.code || undefined,
         }),
       });
 
@@ -186,7 +224,15 @@ export default function AddressPage() {
     );
   }
 
-  const totalAmount = cartTotal;
+  let discountAmount = 0;
+  if (appliedCoupon && cartTotal >= (appliedCoupon.minCartValue || 0)) {
+    if (appliedCoupon.discountType === "percentage") {
+      discountAmount = Math.round(cartTotal * (appliedCoupon.discountValue / 100));
+    } else {
+      discountAmount = Math.min(appliedCoupon.discountValue, cartTotal);
+    }
+  }
+  const totalAmount = Math.max(cartTotal - discountAmount, 1);
 
   return (
     <div className="address-page">
@@ -356,10 +402,75 @@ export default function AddressPage() {
 
             <div className="address-page__summary-divider" />
 
+            <div style={{ marginBottom: "20px" }}>
+              <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
+                <input
+                  type="text"
+                  placeholder="Enter coupon code"
+                  value={couponCodeInput}
+                  onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                  disabled={applyingCoupon || appliedCoupon}
+                  style={{
+                    flexGrow: 1,
+                    padding: "10px 14px",
+                    background: "#2a2a2c",
+                    border: "1px solid #3a3a3c",
+                    borderRadius: "8px",
+                    color: "#fff",
+                    fontSize: "13px",
+                    outline: "none",
+                    textTransform: "uppercase",
+                  }}
+                />
+                {appliedCoupon ? (
+                  <button
+                    onClick={() => { setAppliedCoupon(null); setCouponCodeInput(""); }}
+                    style={{
+                      padding: "0 16px",
+                      background: "#ef4444",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "8px",
+                      cursor: "pointer",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    REMOVE
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleApplyCoupon}
+                    disabled={applyingCoupon || !couponCodeInput}
+                    style={{
+                      padding: "0 16px",
+                      background: "#c1121f",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: "8px",
+                      cursor: "pointer",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {applyingCoupon ? "APPLYING..." : "APPLY"}
+                  </button>
+                )}
+              </div>
+              {couponError && <p style={{ color: "#ef4444", fontSize: "11px", margin: "4px 0 0 0" }}>{couponError}</p>}
+            </div>
+
             <div className="address-page__summary-row">
               <span>Subtotal</span>
               <span>₹{cartTotal.toLocaleString()}</span>
             </div>
+
+            {appliedCoupon && (
+              <div className="address-page__summary-row" style={{ color: "#16a34a" }}>
+                <span>Coupon ({appliedCoupon.code})</span>
+                <span>-₹{discountAmount.toLocaleString()}</span>
+              </div>
+            )}
 
             <div className="address-page__summary-row">
               <span>Shipping</span>

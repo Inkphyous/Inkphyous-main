@@ -24,6 +24,8 @@ const Cart = () => {
     isWishlisted,
     products,
     cartLoading,
+    appliedCoupon,
+    setAppliedCoupon,
   } = useStore();
   const [viewDetailsOpen, setViewDetailsOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -35,6 +37,27 @@ const Cart = () => {
       router.push("/");
     }
   }, [authLoading, requireAuth, router, user]);
+
+  useEffect(() => {
+    if (!user || cartTotal <= 0 || appliedCoupon) return;
+    const fetchAutoApply = async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch("/api/coupons/auto-apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ cartTotal })
+        });
+        const data = await res.json();
+        if (data.success && data.coupon) {
+          setAppliedCoupon(data.coupon);
+        }
+      } catch (err) {
+        console.error("Failed to fetch auto-apply coupon:", err);
+      }
+    };
+    fetchAutoApply();
+  }, [user, cartTotal, appliedCoupon, setAppliedCoupon]);
 
   const handleSaveToWishlist = async (item, index) => {
     if (!isWishlisted(item.id)) {
@@ -225,6 +248,26 @@ const Cart = () => {
               <span>₹{cartTotal.toLocaleString()}</span>
             </div>
 
+            {appliedCoupon && (() => {
+              let discount = 0;
+              if (cartTotal >= (appliedCoupon.minCartValue || 0)) {
+                if (appliedCoupon.discountType === "percentage") {
+                  discount = Math.round(cartTotal * (appliedCoupon.discountValue / 100));
+                } else {
+                  discount = Math.min(appliedCoupon.discountValue, cartTotal);
+                }
+              }
+              if (discount > 0) {
+                return (
+                  <div className="cart-summary__row" style={{ color: "#16a34a" }}>
+                    <span>Coupon ({appliedCoupon.code})</span>
+                    <span>-₹{discount.toLocaleString()}</span>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
             <div className="cart-summary__row">
               <span>{t("shipping")}</span>
               <span 
@@ -240,7 +283,17 @@ const Cart = () => {
 
             <div className="cart-summary__row cart-summary__row--total">
               <span>{t("total").toUpperCase()}</span>
-              <span>₹{cartTotal.toLocaleString()}</span>
+              <span>₹{(() => {
+                let discount = 0;
+                if (appliedCoupon && cartTotal >= (appliedCoupon.minCartValue || 0)) {
+                  if (appliedCoupon.discountType === "percentage") {
+                    discount = Math.round(cartTotal * (appliedCoupon.discountValue / 100));
+                  } else {
+                    discount = Math.min(appliedCoupon.discountValue, cartTotal);
+                  }
+                }
+                return Math.max(cartTotal - discount, 1).toLocaleString();
+              })()}</span>
             </div>
 
 

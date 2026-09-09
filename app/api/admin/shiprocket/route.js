@@ -77,6 +77,42 @@ export async function POST(request) {
       updatedAt: new Date().toISOString(),
     });
 
+    // 4. Increment purchase count for this customer
+    const userId = orderData.userId;
+    if (userId) {
+      const historyRef = adminDb.ref(`purchase_history/${userId}`);
+      const historySnap = await historyRef.once("value");
+      const existing = historySnap.val() || {};
+
+      const existingOrders = Array.isArray(existing.orders) ? existing.orders : [];
+      // Guard against double-counting if this order was already tracked
+      if (!existingOrders.includes(orderId)) {
+        await historyRef.set({
+          purchaseCount: (existing.purchaseCount || 0) + 1,
+          email: orderData.userEmail || existing.email || "",
+          name: orderData.userName || existing.name || "",
+          lastPurchaseAt: new Date().toISOString(),
+          orders: [...existingOrders, orderId],
+        });
+      }
+    }
+
+    // 5. If order used a coupon, increment coupon's usedCount
+    if (orderData.couponCode) {
+      const couponSnap = await adminDb
+        .ref("coupons")
+        .orderByChild("code")
+        .equalTo(orderData.couponCode)
+        .once("value");
+
+      if (couponSnap.exists()) {
+        couponSnap.forEach((child) => {
+          const current = child.val().usedCount || 0;
+          adminDb.ref(`coupons/${child.key}/usedCount`).set(current + 1);
+        });
+      }
+    }
+
     return NextResponse.json({ success: true, fulfillmentDetails });
   } catch (error) {
     console.error("Admin Shiprocket integration error:", error);

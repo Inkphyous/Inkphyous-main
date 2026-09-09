@@ -50,6 +50,7 @@ export async function POST(request) {
       userPhone,
       shippingAddress,
       billingAddress,
+      couponCode,
     } = body;
 
     if (!userId || !shippingAddress || !billingAddress) {
@@ -78,11 +79,49 @@ export async function POST(request) {
     }
 
     // Calculate total amount from trusted backend cart
-    const calculatedAmount = cartItems.reduce((total, item) => {
+    const subtotal = cartItems.reduce((total, item) => {
       const price = item.discountPriceINR || item.priceINR || 0;
       return total + price * (item.quantity || 1);
     }, 0);
 
+    // Server-side coupon validation & discount
+    let discountAmount = 0;
+    let appliedCouponCode = null;
+    if (couponCode) {
+      const normalizedCode = couponCode.toUpperCase().trim();
+      const couponSnap = await adminDb
+        .ref("coupons")
+        .orderByChild("code")
+        .equalTo(normalizedCode)
+        .once("value");
+
+      if (couponSnap.exists()) {
+        let coupon;
+        couponSnap.forEach((child) => { coupon = child.val(); });
+
+        const isValid =
+          coupon.isActive &&
+          (!coupon.expiresAt || new Date(coupon.expiresAt) >= new Date()) &&
+          (coupon.maxUses === 0 || (coupon.usedCount || 0) < coupon.maxUses) &&
+          subtotal >= (coupon.minCartValue || 0);
+
+        if (isValid) {
+          // Check purchase eligibility
+          const histSnap = await adminDb.ref(`purchase_history/${userId}/purchaseCount`).once("value");
+          const nextPurchase = (histSnap.val() || 0) + 1;
+          if ((coupon.validOnPurchases || []).includes(nextPurchase)) {
+            if (coupon.discountType === "percentage") {
+              discountAmount = Math.round(subtotal * (coupon.discountValue / 100));
+            } else {
+              discountAmount = Math.min(coupon.discountValue, subtotal);
+            }
+            appliedCouponCode = normalizedCode;
+          }
+        }
+      }
+    }
+
+    const calculatedAmount = Math.max(subtotal - discountAmount, 1); // min ₹1 for payment gateway
     const merchantTransactionId = generateOrderId();
     const amountInPaise = Math.round(calculatedAmount * 100);
 
@@ -96,8 +135,13 @@ export async function POST(request) {
       cartItems,
       shippingAddress,
       billingAddress,
+      subtotal,
       amount: calculatedAmount,
       amountInPaise,
+      ...(appliedCouponCode && {
+        couponCode: appliedCouponCode,
+        discountAmount,
+      }),
       status: "PENDING",
       paymentMethod: "PhonePe",
       createdAt: new Date().toISOString(),
