@@ -4730,12 +4730,12 @@ body.lightbox-open .header__back-btn {
     display: flex;
     overflow: hidden;
     width: 100vw;
-    margin-top: 16px;
     background: #0a0a0a;
     border-top: 1px solid rgba(225,29,72,0.3);
     border-bottom: 1px solid rgba(225,29,72,0.3);
     padding: 8px 0;
-    position: relative;
+    position: absolute;
+    top: calc(100% + 8px);
     left: 50%;
     transform: translateX(-50%);
     pointer-events: none;
