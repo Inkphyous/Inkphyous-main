@@ -39,71 +39,114 @@ export default function Sidebar() {
             })}
           </div>
 
-          {/* Promotional Banner */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.5, duration: 0.5 }}
-            whileHover={{ scale: 1.02, boxShadow: "0 0 20px rgba(225,29,72,0.3)" }}
+          {/* Wind sway keyframes */}
+          <style>{`
+            @keyframes tagSway {
+              0%   { transform: rotate(0deg); }
+              25%  { transform: rotate(1.5deg); }
+              50%  { transform: rotate(-1deg); }
+              75%  { transform: rotate(0.8deg); }
+              100% { transform: rotate(0deg); }
+            }
+          `}</style>
+
+          {/* Promotional Tag */}
+          <div
             style={{
               marginTop: "48px",
-              marginBottom: "20px",
               width: "100%",
-              background: "linear-gradient(145deg, #0a0a0a 0%, #1c0508 100%)",
-              border: "1px solid rgba(225, 29, 72, 0.25)",
-              borderRadius: "8px",
               display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
               justifyContent: "center",
-              padding: "24px 16px",
-              textAlign: "center",
-              boxShadow: "0 4px 15px rgba(0,0,0,0.6)",
               flexShrink: 0,
-              cursor: "pointer",
-              position: "relative",
-              overflow: "hidden"
             }}
           >
-            {/* Subtle glow effect inside */}
-            <div style={{
-              position: "absolute",
-              top: "-50%",
-              left: "-50%",
-              width: "200%",
-              height: "200%",
-              background: "radial-gradient(circle, rgba(225,29,72,0.1) 0%, transparent 60%)",
-              pointerEvents: "none"
-            }} />
-            
-            <p
+            <div
               style={{
-                color: "#e11d48",
-                fontFamily: "'Barlow Condensed', sans-serif",
-                fontSize: "20px",
-                fontWeight: 800,
-                textTransform: "uppercase",
-                lineHeight: 1.1,
-                margin: 0,
-                letterSpacing: "1px",
-                position: "relative",
-                zIndex: 1
+                transformOrigin: "top left",
+                animation: "tagSway 4s ease-in-out infinite",
+                cursor: "pointer",
+                width: "100%",
               }}
             >
-              <span
-                style={{
-                  color: "#fbbf24",
-                  fontSize: "48px",
-                  display: "block",
-                  marginBottom: "2px",
-                  textShadow: "0 2px 10px rgba(251, 191, 36, 0.3)"
-                }}
+              <svg
+                viewBox="0 0 164 220"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                style={{ width: "100%", height: "auto", display: "block", filter: "drop-shadow(0 4px 12px rgba(0,0,0,0.5))" }}
               >
-                15%
-              </span>
-              OFF ON FIRST ORDER
-            </p>
-          </motion.div>
+                {/* Tag body with pointed top-left corner */}
+                <polygon
+                  points="42,0 164,0 164,220 0,220 0,42"
+                  fill="#0a0a0a"
+                  stroke="rgba(225,29,72,0.3)"
+                  strokeWidth="1"
+                />
+                {/* Fold crease line on the pointed corner */}
+                <line x1="0" y1="42" x2="42" y2="0" stroke="rgba(225,29,72,0.15)" strokeWidth="0.5" />
+                {/* Tag hole */}
+                <circle cx="82" cy="28" r="6" fill="none" stroke="rgba(225,29,72,0.4)" strokeWidth="1.2" />
+                {/* Small string loop through hole */}
+                <path d="M82 22 Q82 10 76 6" fill="none" stroke="rgba(200,200,200,0.3)" strokeWidth="0.8" />
+
+                {/* 15% — big yellow number */}
+                <text
+                  x="82" y="105"
+                  textAnchor="middle"
+                  fill="#fbbf24"
+                  fontFamily="Georgia, 'Times New Roman', serif"
+                  fontSize="54"
+                  fontWeight="bold"
+                  letterSpacing="-1"
+                >
+                  15%
+                </text>
+
+                {/* OFF */}
+                <text
+                  x="82" y="140"
+                  textAnchor="middle"
+                  fill="#e11d48"
+                  fontFamily="Georgia, 'Times New Roman', serif"
+                  fontSize="24"
+                  fontWeight="bold"
+                  letterSpacing="4"
+                >
+                  OFF
+                </text>
+
+                {/* Divider line */}
+                <line x1="50" y1="152" x2="114" y2="152" stroke="rgba(225,29,72,0.35)" strokeWidth="0.8" />
+
+                {/* ON FIRST */}
+                <text
+                  x="82" y="174"
+                  textAnchor="middle"
+                  fill="#e11d48"
+                  fontFamily="Georgia, 'Times New Roman', serif"
+                  fontSize="14"
+                  fontWeight="normal"
+                  letterSpacing="3"
+                  fontStyle="italic"
+                >
+                  ON FIRST
+                </text>
+
+                {/* ORDER */}
+                <text
+                  x="82" y="196"
+                  textAnchor="middle"
+                  fill="#e11d48"
+                  fontFamily="Georgia, 'Times New Roman', serif"
+                  fontSize="14"
+                  fontWeight="normal"
+                  letterSpacing="3"
+                  fontStyle="italic"
+                >
+                  ORDER
+                </text>
+              </svg>
+            </div>
+          </div>
         </motion.aside>
       )}
     </AnimatePresence>
