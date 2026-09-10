@@ -65,7 +65,7 @@ export default function Sidebar() {
                 transformOrigin: "top left",
                 animation: "tagSway 4s ease-in-out infinite",
                 cursor: "pointer",
-                width: "100%",
+                width: "75%",
               }}
             >
               <svg
@@ -77,9 +77,9 @@ export default function Sidebar() {
                 {/* Tag body with pointed top-left corner */}
                 <polygon
                   points="42,0 164,0 164,220 0,220 0,42"
-                  fill="#0a0a0a"
-                  stroke="rgba(225,29,72,0.3)"
-                  strokeWidth="1"
+                  fill="#181818"
+                  stroke="rgba(225,29,72,0.4)"
+                  strokeWidth="1.5"
                 />
                 {/* Fold crease line on the pointed corner */}
                 <line x1="0" y1="42" x2="42" y2="0" stroke="rgba(225,29,72,0.15)" strokeWidth="0.5" />
@@ -95,8 +95,9 @@ export default function Sidebar() {
                   fill="#fbbf24"
                   fontFamily="Georgia, 'Times New Roman', serif"
                   fontSize="54"
-                  fontWeight="bold"
+                  fontWeight="900"
                   letterSpacing="-1"
+                  filter="drop-shadow(0px 3px 6px rgba(0,0,0,0.9))"
                 >
                   15%
                 </text>
@@ -108,8 +109,9 @@ export default function Sidebar() {
                   fill="#e11d48"
                   fontFamily="Georgia, 'Times New Roman', serif"
                   fontSize="24"
-                  fontWeight="bold"
+                  fontWeight="900"
                   letterSpacing="4"
+                  filter="drop-shadow(0px 2px 4px rgba(0,0,0,0.8))"
                 >
                   OFF
                 </text>
@@ -124,9 +126,10 @@ export default function Sidebar() {
                   fill="#e11d48"
                   fontFamily="Georgia, 'Times New Roman', serif"
                   fontSize="14"
-                  fontWeight="normal"
+                  fontWeight="bold"
                   letterSpacing="3"
                   fontStyle="italic"
+                  filter="drop-shadow(0px 1px 3px rgba(0,0,0,0.7))"
                 >
                   ON FIRST
                 </text>
@@ -138,9 +141,10 @@ export default function Sidebar() {
                   fill="#e11d48"
                   fontFamily="Georgia, 'Times New Roman', serif"
                   fontSize="14"
-                  fontWeight="normal"
+                  fontWeight="bold"
                   letterSpacing="3"
                   fontStyle="italic"
+                  filter="drop-shadow(0px 1px 3px rgba(0,0,0,0.7))"
                 >
                   ORDER
                 </text>

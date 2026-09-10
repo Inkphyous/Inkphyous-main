@@ -546,6 +546,23 @@ export default function Carousel() {
             >
               {t("seeMore")}
             </motion.button>
+
+            {/* Mobile Banner Marquee */}
+            <div className={`carousel__mobile-banner ${transitioning ? "carousel__mobile-banner--transitioning" : ""}`}>
+              <div className="carousel__mobile-banner-track">
+                <span>15% OFF ON FIRST ORDER</span>
+                <span style={{ color: "#fbbf24" }}>•</span>
+                <span>15% OFF ON FIRST ORDER</span>
+                <span style={{ color: "#fbbf24" }}>•</span>
+                <span>15% OFF ON FIRST ORDER</span>
+                <span style={{ color: "#fbbf24" }}>•</span>
+                <span>15% OFF ON FIRST ORDER</span>
+                <span style={{ color: "#fbbf24" }}>•</span>
+                <span>15% OFF ON FIRST ORDER</span>
+                <span style={{ color: "#fbbf24" }}>•</span>
+                <span>15% OFF ON FIRST ORDER</span>
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
