@@ -39,8 +39,6 @@ export default function Sidebar() {
             })}
           </div>
 
-          <div style={{ flexGrow: 1 }} />
-
           {/* Promotional Banner */}
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -48,7 +46,7 @@ export default function Sidebar() {
             transition={{ delay: 0.5, duration: 0.5 }}
             whileHover={{ scale: 1.02, boxShadow: "0 0 20px rgba(225,29,72,0.3)" }}
             style={{
-              marginTop: "20px",
+              marginTop: "48px",
               marginBottom: "20px",
               width: "100%",
               background: "linear-gradient(145deg, #0a0a0a 0%, #1c0508 100%)",
