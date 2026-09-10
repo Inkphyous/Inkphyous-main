@@ -42,48 +42,70 @@ export default function Sidebar() {
           <div style={{ flexGrow: 1 }} />
 
           {/* Promotional Banner */}
-          <div
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.5, duration: 0.5 }}
+            whileHover={{ scale: 1.02, boxShadow: "0 0 20px rgba(225,29,72,0.3)" }}
             style={{
-              marginTop: "40px",
+              marginTop: "20px",
               marginBottom: "20px",
-              aspectRatio: "3/4",
               width: "100%",
-              backgroundColor: "#000",
-              border: "1px solid #111", // subtle border matching dark theme
+              background: "linear-gradient(145deg, #0a0a0a 0%, #1c0508 100%)",
+              border: "1px solid rgba(225, 29, 72, 0.25)",
+              borderRadius: "8px",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              padding: "16px",
+              padding: "24px 16px",
               textAlign: "center",
-              boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
-              flexShrink: 0
+              boxShadow: "0 4px 15px rgba(0,0,0,0.6)",
+              flexShrink: 0,
+              cursor: "pointer",
+              position: "relative",
+              overflow: "hidden"
             }}
           >
+            {/* Subtle glow effect inside */}
+            <div style={{
+              position: "absolute",
+              top: "-50%",
+              left: "-50%",
+              width: "200%",
+              height: "200%",
+              background: "radial-gradient(circle, rgba(225,29,72,0.1) 0%, transparent 60%)",
+              pointerEvents: "none"
+            }} />
+            
             <p
               style={{
-                color: "#e11d48", // red text
+                color: "#e11d48",
                 fontFamily: "'Barlow Condensed', sans-serif",
-                fontSize: "26px",
+                fontSize: "20px",
                 fontWeight: 800,
                 textTransform: "uppercase",
                 lineHeight: 1.1,
-                margin: 0
+                margin: 0,
+                letterSpacing: "1px",
+                position: "relative",
+                zIndex: 1
               }}
             >
               <span
                 style={{
-                  color: "#fbbf24", // yellow text
-                  fontSize: "56px",
+                  color: "#fbbf24",
+                  fontSize: "48px",
                   display: "block",
-                  marginBottom: "4px"
+                  marginBottom: "2px",
+                  textShadow: "0 2px 10px rgba(251, 191, 36, 0.3)"
                 }}
               >
                 15%
               </span>
               OFF ON FIRST ORDER
             </p>
-          </div>
+          </motion.div>
         </motion.aside>
       )}
     </AnimatePresence>
