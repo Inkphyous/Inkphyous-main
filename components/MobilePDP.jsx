@@ -268,7 +268,7 @@ export default function MobilePDP({
               lineHeight: 1,
             }}
           >
-            ₹{product.discountPriceINR || product.priceINR}
+            ₹{product.priceINR}
           </div>
         </div>
 

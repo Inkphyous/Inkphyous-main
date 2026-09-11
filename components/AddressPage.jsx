@@ -8,7 +8,7 @@ import { ArrowLeft, MapPin, Plus, Check, Tag } from "lucide-react";
 
 export default function AddressPage() {
   const router = useRouter();
-  const { user, userData, authLoading, requireAuth, cartItems, cartTotal, appliedCoupon, setAppliedCoupon } = useStore();
+  const { user, userData, authLoading, requireAuth, cartItems, cartTotal, cartSubtotal, cartProductDiscount, appliedCoupon, setAppliedCoupon } = useStore();
 
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [loadingAddresses, setLoadingAddresses] = useState(true);
@@ -393,7 +393,7 @@ export default function AddressPage() {
                       Size: {item.size} | Qty: {item.quantity || 1}
                     </p>
                     <p className="address-page__summary-price">
-                      ₹{((item.discountPriceINR || item.priceINR) * (item.quantity || 1)).toLocaleString()}
+                      ₹{((item.priceINR) * (item.quantity || 1)).toLocaleString()}
                     </p>
                   </div>
                 </div>
@@ -462,8 +462,15 @@ export default function AddressPage() {
 
             <div className="address-page__summary-row">
               <span>Subtotal</span>
-              <span>₹{cartTotal.toLocaleString()}</span>
+              <span>₹{cartSubtotal.toLocaleString()}</span>
             </div>
+
+            {cartProductDiscount > 0 && (
+              <div className="address-page__summary-row" style={{ color: "#16a34a" }}>
+                <span>Product Discount</span>
+                <span>-₹{cartProductDiscount.toLocaleString()}</span>
+              </div>
+            )}
 
             {appliedCoupon && (
               <div className="address-page__summary-row" style={{ color: "#16a34a" }}>

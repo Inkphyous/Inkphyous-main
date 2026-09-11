@@ -771,7 +771,7 @@ export default function ProductDetail() {
 
                   <div className="pdp-overlay__selection-block">
                     <div className="pdp-overlay__price-section" style={{ alignSelf: "flex-end", marginBottom: "8px" }}>
-                      <span className="pdp-overlay__price">₹{product.discountPriceINR || product.priceINR}</span>
+                      <span className="pdp-overlay__price">₹{product.priceINR}</span>
                     </div>
                     <div className="pdp-overlay__swatches" style={{ alignSelf: "flex-end", marginBottom: "8px" }}>
                       {product.variants.map((v) => (

@@ -21,6 +21,7 @@ export default function Carousel() {
     viewMode,
     t,
     language,
+    bannerConfig,
   } = useStore();
 
   const autoPlayRef = useRef(null);
@@ -533,7 +534,7 @@ export default function Carousel() {
                   exit="exit"
                 >
                   {language === "ar" && activeProduct.taglineAr ? activeProduct.taglineAr : activeProduct.tagline || activeProduct.summary} | ₹
-                  {activeProduct.discountPriceINR || activeProduct.priceINR}
+                  {activeProduct.priceINR}
                 </motion.p>
               </AnimatePresence>
             </div>
@@ -550,17 +551,28 @@ export default function Carousel() {
             {/* Mobile Banner Marquee */}
             <div className={`carousel__mobile-banner ${transitioning ? "carousel__mobile-banner--transitioning" : ""}`}>
               <div className="carousel__mobile-banner-track">
-                <span>15% OFF ON FIRST ORDER</span>
-                <span style={{ color: "#fbbf24" }}>•</span>
-                <span>15% OFF ON FIRST ORDER</span>
-                <span style={{ color: "#fbbf24" }}>•</span>
-                <span>15% OFF ON FIRST ORDER</span>
-                <span style={{ color: "#fbbf24" }}>•</span>
-                <span>15% OFF ON FIRST ORDER</span>
-                <span style={{ color: "#fbbf24" }}>•</span>
-                <span>15% OFF ON FIRST ORDER</span>
-                <span style={{ color: "#fbbf24" }}>•</span>
-                <span>15% OFF ON FIRST ORDER</span>
+                {(() => {
+                  const isDiscount = !bannerConfig || bannerConfig.template_type === "discount";
+                  const textStr = isDiscount
+                    ? `${bannerConfig?.content?.percentage || "15%"} ${bannerConfig?.content?.subtitle || "OFF"} ${bannerConfig?.content?.line1 || "ON FIRST"} ${bannerConfig?.content?.line2 || "ORDER"}`
+                    : (bannerConfig?.content?.message || "SURPRISE IS WAITING FOR YOU");
+
+                  return (
+                    <>
+                      <span>{textStr}</span>
+                      <span style={{ color: "#fbbf24" }}> </span>
+                      <span>{textStr}</span>
+                      <span style={{ color: "#fbbf24" }}> </span>
+                      <span>{textStr}</span>
+                      <span style={{ color: "#fbbf24" }}> </span>
+                      <span>{textStr}</span>
+                      <span style={{ color: "#fbbf24" }}> </span>
+                      <span>{textStr}</span>
+                      <span style={{ color: "#fbbf24" }}> </span>
+                      <span>{textStr}</span>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </motion.div>

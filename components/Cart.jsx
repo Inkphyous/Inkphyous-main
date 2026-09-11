@@ -15,6 +15,8 @@ const Cart = () => {
     updateQuantity,
     editCartItem,
     cartTotal,
+    cartSubtotal,
+    cartProductDiscount,
     t,
     language,
     user,
@@ -228,7 +230,7 @@ const Cart = () => {
 
                 {/* Price */}
                 <div className="cart-item__price">
-                  ₹{((item.discountPriceINR || item.priceINR) * (item.quantity || 1)).toLocaleString()}
+                  ₹{((item.priceINR) * (item.quantity || 1)).toLocaleString()}
                 </div>
               </div>
             ))}
@@ -245,8 +247,15 @@ const Cart = () => {
 
             <div className="cart-summary__row">
               <span>{t("subtotal")}</span>
-              <span>₹{cartTotal.toLocaleString()}</span>
+              <span>₹{cartSubtotal.toLocaleString()}</span>
             </div>
+
+            {cartProductDiscount > 0 && (
+              <div className="cart-summary__row" style={{ color: "#16a34a" }}>
+                <span>Product Discount</span>
+                <span>-₹{cartProductDiscount.toLocaleString()}</span>
+              </div>
+            )}
 
             {appliedCoupon && (() => {
               let discount = 0;
@@ -321,7 +330,7 @@ const Cart = () => {
                 {cartItems.map((item, idx) => (
                   <div key={idx} className="cart-summary__detail-row">
                     <span>{language === "ar" && item.nameAr ? item.nameAr : item.name} × {item.quantity || 1}</span>
-                    <span>₹{((item.discountPriceINR || item.priceINR) * (item.quantity || 1)).toLocaleString()}</span>
+                    <span>₹{((item.priceINR) * (item.quantity || 1)).toLocaleString()}</span>
                   </div>
                 ))}
               </div>

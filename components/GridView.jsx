@@ -51,7 +51,7 @@ export default function GridView() {
                 <div className="grid-view__image-overlay">
                   <span className="grid-view__brand">{product.brand}</span>
                   <span className="grid-view__price">
-                    ₹{product.discountPriceINR || product.priceINR}
+                    ₹{product.priceINR}
                   </span>
                 </div>
               </div>
@@ -60,7 +60,7 @@ export default function GridView() {
                 <div className="grid-view__mobile-brand-price">
                   <span className="grid-view__brand">{product.brand}</span>
                   <span className="grid-view__price">
-                    ₹{product.discountPriceINR || product.priceINR}
+                    ₹{product.priceINR}
                   </span>
                 </div>
                 <span className="grid-view__name">

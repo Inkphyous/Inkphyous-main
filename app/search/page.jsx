@@ -62,8 +62,7 @@ export default async function SearchPage({ searchParams }) {
                  displayImage: v.mainImage || p.mainImage || p.main_image_url || p.variants?.[0]?.mainImage || "/logo.png",
                  displayName: v.name || `${p.name} - ${v.color}`,
                  displayCategory: p.category,
-                 displayPrice: v.discountPriceINR || p.discountPriceINR || p.discount_price_inr || v.priceINR || p.priceINR || p.price_inr,
-                 displayOldPrice: v.priceINR || p.priceINR || p.price_inr,
+                 displayPrice: v.priceINR || p.priceINR || p.price_inr,
               });
            });
         } else if (pMatchesAll) {
@@ -74,8 +73,7 @@ export default async function SearchPage({ searchParams }) {
               displayImage: p.mainImage || p.main_image_url || p.variants?.[0]?.mainImage || "/logo.png",
               displayName: p.name,
               displayCategory: p.category,
-              displayPrice: p.discountPriceINR || p.discount_price_inr || p.priceINR || p.price_inr,
-              displayOldPrice: p.priceINR || p.price_inr,
+              displayPrice: p.priceINR || p.price_inr,
            });
         }
       });
@@ -148,9 +146,6 @@ export default async function SearchPage({ searchParams }) {
                         <span className="grid-view__brand">INKPHYOUS</span>
                         <span className="grid-view__price">
                           ₹{product.displayPrice}
-                          {product.displayPrice && product.displayOldPrice > product.displayPrice && (
-                            <span style={{ color: "#999", textDecoration: "line-through", fontSize: "13px", marginLeft: "6px" }}>₹{product.displayOldPrice}</span>
-                          )}
                         </span>
                       </div>
                       <span className="grid-view__name">{product.displayName}</span>

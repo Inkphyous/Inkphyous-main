@@ -44,6 +44,8 @@ export function StoreProvider({ children }) {
   const [products, setProducts] = useState([]);
   const [catalogSource, setCatalogSource] = useState("local-fallback");
   const [productsLoading, setProductsLoading] = useState(true);
+  
+  const [bannerConfig, setBannerConfig] = useState(null);
 
   // View state: "carousel" | "pdp" | "grid"
   const [viewMode, setViewMode] = useState("carousel");
@@ -128,6 +130,21 @@ export function StoreProvider({ children }) {
     if (activeCategory === "All") return products;
     return products.filter((p) => p.category === activeCategory);
   }, [products, activeCategory]);
+
+  useEffect(() => {
+    const fetchBanner = async () => {
+      try {
+        const res = await fetch("/api/admin/banners");
+        const data = await res.json();
+        if (data.success && data.banner) {
+          setBannerConfig(data.banner);
+        }
+      } catch (err) {
+        console.error("Failed to fetch banner config:", err);
+      }
+    };
+    fetchBanner();
+  }, []);
 
   useEffect(() => {
     // setActiveIndex(0) is now handled synchronously in setActiveCategory
@@ -591,6 +608,26 @@ export function StoreProvider({ children }) {
     [cartItems]
   );
 
+  const cartSubtotal = useMemo(
+    () =>
+      cartItems.reduce((sum, item) => {
+        const price = item.priceINR || 0;
+        return sum + price * (item.quantity || 1);
+      }, 0),
+    [cartItems]
+  );
+
+  const cartProductDiscount = useMemo(
+    () =>
+      cartItems.reduce((sum, item) => {
+        const originalPrice = item.priceINR || 0;
+        const discountPrice = item.discountPriceINR || originalPrice;
+        const discount = Math.max(originalPrice - discountPrice, 0);
+        return sum + discount * (item.quantity || 1);
+      }, 0),
+    [cartItems]
+  );
+
   const value = {
     products,
     catalogSource,
@@ -627,6 +664,8 @@ export function StoreProvider({ children }) {
     updateQuantity,
     editCartItem,
     cartTotal,
+    cartSubtotal,
+    cartProductDiscount,
     appliedCoupon,
     setAppliedCoupon,
     lastAddedItem,
@@ -662,6 +701,7 @@ export function StoreProvider({ children }) {
     setIsPDPScrolledToBottom,
 
     normalizeProductSlug,
+    bannerConfig,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

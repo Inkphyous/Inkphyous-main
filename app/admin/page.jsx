@@ -12,7 +12,8 @@ import AdminSizeChart from "@/components/admin/AdminSizeChart";
 import AdminLegalities from "@/components/admin/AdminLegalities";
 import AdminCoupons from "@/components/admin/AdminCoupons";
 import AdminHistory from "@/components/admin/AdminHistory";
-import { FileText, Ruler, Tag, History } from "lucide-react";
+import AdminBanners from "@/components/admin/AdminBanners";
+import { FileText, Ruler, Tag, History, Image as ImageIcon } from "lucide-react";
 
 const ALL_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"];
 const COLOR_PALETTE = [
@@ -1273,6 +1274,13 @@ export default function AdminPage() {
           <History size={14} />
           History
         </button>
+        <button
+          className={`admin-sidebar__btn ${activeTab === "banners" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("banners")}
+        >
+          <ImageIcon size={14} />
+          Banners
+        </button>
         <div style={{ flexGrow: 1 }} />
         <button
           className="admin-sidebar__btn"
@@ -1289,6 +1297,7 @@ export default function AdminPage() {
         {activeTab === "legalities" && <AdminLegalities />}
         {activeTab === "coupons" && <AdminCoupons idToken={idToken} />}
         {activeTab === "history" && <AdminHistory idToken={idToken} />}
+        {activeTab === "banners" && <AdminBanners idToken={idToken} />}
         
         {activeTab === "products" && (
           <section>
@@ -1512,18 +1521,27 @@ export default function AdminPage() {
                       alert("Order not found. Make sure the order is in the current list.");
                     }
                   }}
-                  style={{ display: "flex", alignItems: "center", border: "1px solid #d1d5db", borderRadius: "6px", overflow: "hidden", background: "#fff" }}
+                  style={{ position: "relative", width: "250px" }}
                 >
+                  <Search size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#6b7280" }} />
                   <input 
                     type="text" 
                     placeholder="Search Order ID..." 
                     value={orderSearchQuery}
                     onChange={(e) => setOrderSearchQuery(e.target.value)}
-                    style={{ padding: "8px 12px", border: "none", outline: "none", fontSize: "14px", width: "200px" }}
+                    style={{ 
+                      width: "100%", 
+                      padding: "10px 14px 10px 38px", 
+                      background: "#2a2a2c", 
+                      border: "1px solid #3a3a3c", 
+                      color: "#fff", 
+                      borderRadius: "6px", 
+                      fontSize: "14px", 
+                      outline: "none", 
+                      boxSizing: "border-box" 
+                    }}
                   />
-                  <button type="submit" style={{ padding: "8px 12px", background: "#f3f4f6", borderLeft: "1px solid #d1d5db", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <Search size={16} />
-                  </button>
+                  <button type="submit" style={{ display: "none" }}>Submit</button>
                 </form>
                 <div style={{ display: "flex", gap: "10px" }}>
                   <button
