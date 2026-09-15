@@ -37,6 +37,7 @@ function mapServerCartItems(items = []) {
     quantity: Number(item.quantity || 1),
     priceINR: Number(item.priceINR || 0),
     discountPriceINR: Number(item.discountPriceINR || item.priceINR || 0),
+    discountValidOnPurchases: Array.isArray(item.discountValidOnPurchases) ? item.discountValidOnPurchases : [1,2,3,4,5,99],
   }));
 }
 
@@ -325,6 +326,8 @@ export function StoreProvider({ children }) {
     }
   }, [products, viewMode, pdpProductId]);
 
+  const [discountEligibility, setDiscountEligibility] = useState({});
+
   const syncCartFromServer = useCallback(async (userId) => {
     if (!userId) {
       setCartLoading(false);
@@ -337,7 +340,30 @@ export function StoreProvider({ children }) {
       });
       const data = await response.json();
       if (!response.ok || !data?.success) return;
-      setCartItems(mapServerCartItems(data.items || []));
+      const parsedItems = mapServerCartItems(data.items || []);
+      setCartItems(parsedItems);
+      
+      // check discount eligibility
+      try {
+        const productRefIds = parsedItems.map(item => item.productRefId).filter(Boolean);
+        if (productRefIds.length > 0) {
+          const userObj = auth.currentUser;
+          if (userObj) {
+            const token = await userObj.getIdToken();
+            const eligRes = await fetch("/api/cart/discount-check", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ productRefIds })
+            });
+            const eligData = await eligRes.json();
+            if (eligData.success) {
+              setDiscountEligibility(eligData.eligibility || {});
+            }
+          }
+        }
+      } catch (e) {
+        console.error("Discount check failed", e);
+      }
     } catch {
       // Keep current state on failure.
     } finally {
@@ -602,10 +628,11 @@ export function StoreProvider({ children }) {
   const cartTotal = useMemo(
     () =>
       cartItems.reduce((sum, item) => {
-        const price = item.discountPriceINR || item.priceINR || 0;
+        const isEligible = discountEligibility[item.productRefId] !== false;
+        const price = isEligible ? (item.discountPriceINR || item.priceINR || 0) : (item.priceINR || 0);
         return sum + price * (item.quantity || 1);
       }, 0),
-    [cartItems]
+    [cartItems, discountEligibility]
   );
 
   const cartSubtotal = useMemo(
@@ -620,12 +647,14 @@ export function StoreProvider({ children }) {
   const cartProductDiscount = useMemo(
     () =>
       cartItems.reduce((sum, item) => {
+        const isEligible = discountEligibility[item.productRefId] !== false;
+        if (!isEligible) return sum;
         const originalPrice = item.priceINR || 0;
         const discountPrice = item.discountPriceINR || originalPrice;
         const discount = Math.max(originalPrice - discountPrice, 0);
         return sum + discount * (item.quantity || 1);
       }, 0),
-    [cartItems]
+    [cartItems, discountEligibility]
   );
 
   const value = {
@@ -642,6 +671,7 @@ export function StoreProvider({ children }) {
     getImageByColorIndex,
     activeCategory,
     setActiveCategory,
+    discountEligibility,
 
     viewMode,
     switchView,

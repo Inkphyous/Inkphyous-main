@@ -122,6 +122,7 @@ async function upsertProductPayload(supabase, payload) {
         reviews: Number(productInput.reviews || 0),
         position: Number(productInput.position || 0),
         is_active: productInput.isActive !== false,
+        discount_valid_on_purchases: productInput.discountValidOnPurchases || [1,2,3,4,5,99],
       },
       { onConflict: "slug" }
     )

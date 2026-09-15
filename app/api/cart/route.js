@@ -71,6 +71,7 @@ export async function buildCartResponse(supabase, userId) {
         discountPriceINR: Number(
           variant.discount_price_inr ?? product?.discount_price_inr ?? variant.price_inr ?? 0
         ),
+        discountValidOnPurchases: Array.isArray(product?.discount_valid_on_purchases) ? product.discount_valid_on_purchases : [1,2,3,4,5,99],
       };
     })
     .filter(Boolean);

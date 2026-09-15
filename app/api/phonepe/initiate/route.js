@@ -78,9 +78,15 @@ export async function POST(request) {
       );
     }
 
+    // Fetch user purchase count for product discounts
+    const histSnapBase = await adminDb.ref(`purchase_history/${userId}/purchaseCount`).once("value");
+    const nextPurchaseNumber = (histSnapBase.val() || 0) + 1;
+
     // Calculate total amount from trusted backend cart
     const subtotal = cartItems.reduce((total, item) => {
-      const price = item.discountPriceINR || item.priceINR || 0;
+      const validOn = item.discountValidOnPurchases || [1,2,3,4,5,99];
+      const isEligible = validOn.includes(99) || validOn.includes(nextPurchaseNumber);
+      const price = isEligible ? (item.discountPriceINR || item.priceINR || 0) : (item.priceINR || 0);
       return total + price * (item.quantity || 1);
     }, 0);
 

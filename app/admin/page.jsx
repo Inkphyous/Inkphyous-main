@@ -382,6 +382,9 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  
+  const [discountEligibilityModal, setDiscountEligibilityModal] = useState({ open: false, productId: null, productName: "", validOnPurchases: [1,2,3,4,5,99], loading: false });
+
 
   const adminAuth = useMemo(() => {
     const adminApp = getApps().find(a => a.name === "AdminApp") || initializeApp(defaultApp.options, "AdminApp");
@@ -864,6 +867,7 @@ export default function AdminPage() {
         detailsAr: product.details_ar || {},
         priceINR: product.price_inr || "",
         discountPriceINR: product.discount_price_inr || "",
+        discountValidOnPurchases: product.discountValidOnPurchases || product.discount_valid_on_purchases || [1,2,3,4,5,99],
         rating: product.rating || "",
         reviews: product.reviews || "",
         position: product.position || 0,
@@ -1345,6 +1349,22 @@ export default function AdminPage() {
                                {entry.product.is_active !== false ? "Unpublish" : "Publish"}
                             </button>
                             <button className="admin-btn" onClick={() => startEdit(entry)}>Edit</button>
+                            <button 
+                              className="admin-btn" 
+                              style={{ background: "#16a34a", color: "white", borderColor: "#16a34a" }}
+                              onClick={() => {
+                                setDiscountEligibilityModal({
+                                  open: true,
+                                  productId: entry.product.id,
+                                  productName: entry.product.name,
+                                  validOnPurchases: entry.product.discount_valid_on_purchases || [1,2,3,4,5,99],
+                                  loading: false
+                                });
+                              }}
+                              title="Discount Eligibility"
+                            >
+                              %
+                            </button>
                             <button
                               className="admin-btn admin-btn--danger"
                               onClick={() => deleteProduct(entry.product.id)}
@@ -2483,6 +2503,79 @@ export default function AdminPage() {
           <style dangerouslySetInnerHTML={{__html: `
             @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
           `}} />
+        </div>
+      )}
+
+      {/* Discount Eligibility Modal */}
+      {discountEligibilityModal.open && (
+        <div className="admin-order-modal">
+          <div className="admin-order-modal__overlay" onClick={() => setDiscountEligibilityModal(prev => ({...prev, open: false}))} />
+          <div className="admin-order-modal__content" style={{ maxWidth: '400px' }}>
+            <div className="admin-order-modal__header">
+              <h3 style={{ color: '#000' }}>Discount Eligibility - {discountEligibilityModal.productName}</h3>
+              <button onClick={() => setDiscountEligibilityModal(prev => ({...prev, open: false}))}><X size={20} color="#000" /></button>
+            </div>
+            
+            <div className="admin-order-modal__body" style={{ marginTop: '20px', marginBottom: '20px' }}>
+              <p style={{ fontSize: '14px', marginBottom: '16px', color: '#666' }}>
+                Select when the discounted price should be available to users based on their total store purchase count.
+              </p>
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {[
+                  { label: "1st Purchase Only", values: [1] },
+                  { label: "1st & 2nd Purchases", values: [1, 2] },
+                  { label: "Always Available", values: [1, 2, 3, 4, 5, 99] },
+                  { label: "Disabled (Never available)", values: [0] }
+                ].map(option => (
+                  <label key={option.label} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', color: '#000' }}>
+                    <input 
+                      type="radio" 
+                      name="discountEligibility" 
+                      checked={JSON.stringify(discountEligibilityModal.validOnPurchases) === JSON.stringify(option.values) || (option.label === "Always Available" && discountEligibilityModal.validOnPurchases.includes(99))}
+                      onChange={() => setDiscountEligibilityModal(prev => ({...prev, validOnPurchases: option.values}))}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <button 
+              className="admin-btn admin-btn--primary" 
+              style={{ width: '100%' }}
+              disabled={discountEligibilityModal.loading}
+              onClick={async () => {
+                setDiscountEligibilityModal(prev => ({ ...prev, loading: true }));
+                try {
+                  const res = await fetch("/api/admin/catalog/discount-eligibility", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+                    body: JSON.stringify({
+                      productId: discountEligibilityModal.productId,
+                      validOnPurchases: discountEligibilityModal.validOnPurchases,
+                    }),
+                  });
+                  const data = await res.json();
+                  if (!data.success) throw new Error(data.error);
+                  
+                  // update local catalog state
+                  setCatalog(prev => ({
+                    ...prev,
+                    products: prev.products.map(p => p.id === discountEligibilityModal.productId ? { ...p, discount_valid_on_purchases: discountEligibilityModal.validOnPurchases } : p)
+                  }));
+                  
+                  setDiscountEligibilityModal(prev => ({ ...prev, open: false }));
+                } catch (err) {
+                  alert(err.message);
+                } finally {
+                  setDiscountEligibilityModal(prev => ({ ...prev, loading: false }));
+                }
+              }}
+            >
+              {discountEligibilityModal.loading ? "Saving..." : "Save Preferences"}
+            </button>
+          </div>
         </div>
       )}
     </div>

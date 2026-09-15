@@ -28,6 +28,7 @@ const Cart = () => {
     cartLoading,
     appliedCoupon,
     setAppliedCoupon,
+    discountEligibility,
   } = useStore();
   const [viewDetailsOpen, setViewDetailsOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -327,12 +328,31 @@ const Cart = () => {
 
             {viewDetailsOpen && (
               <div className="cart-summary__details-content">
-                {cartItems.map((item, idx) => (
-                  <div key={idx} className="cart-summary__detail-row">
-                    <span>{language === "ar" && item.nameAr ? item.nameAr : item.name} × {item.quantity || 1}</span>
-                    <span>₹{((item.priceINR) * (item.quantity || 1)).toLocaleString()}</span>
-                  </div>
-                ))}
+                {cartItems.map((item, idx) => {
+                  const isEligible = discountEligibility && discountEligibility[item.productRefId] !== false;
+                  const originalPrice = (item.priceINR || 0) * (item.quantity || 1);
+                  const discountPrice = isEligible ? ((item.discountPriceINR || item.priceINR || 0) * (item.quantity || 1)) : originalPrice;
+                  const hasDiscount = isEligible && discountPrice < originalPrice;
+
+                  return (
+                    <div key={idx} className="cart-summary__detail-row">
+                      <span>{language === "ar" && item.nameAr ? item.nameAr : item.name} × {item.quantity || 1}</span>
+                      {hasDiscount ? (
+                        <span>
+                          <span style={{ textDecoration: 'line-through', color: '#999', marginRight: '6px', fontSize: '13px' }}>₹{originalPrice.toLocaleString()}</span>
+                          <span>₹{discountPrice.toLocaleString()}</span>
+                        </span>
+                      ) : (
+                        <span>₹{originalPrice.toLocaleString()}</span>
+                      )}
+                    </div>
+                  );
+                })}
+                <div className="cart-summary__divider" style={{ margin: "8px 0", borderColor: "#eee" }} />
+                <div className="cart-summary__detail-row" style={{ fontWeight: '600' }}>
+                  <span>{t("total") || "Total"}</span>
+                  <span>₹{cartTotal.toLocaleString()}</span>
+                </div>
               </div>
             )}
 
