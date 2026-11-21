@@ -70,6 +70,9 @@ function HomePageInner() {
     categories,
     activeCategory,
     setActiveCategory,
+    activeSubcategory,
+    setActiveSubcategory,
+    categoryHierarchy,
     t,
   } = useStore();
   const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
@@ -140,23 +143,59 @@ function HomePageInner() {
               >
                 {categories.map((cat) => {
                   const isActive = activeCategory === cat;
+                  const catHierarchy = categoryHierarchy.find((c) => c.name === cat);
+                  const subcategories = catHierarchy?.subcategories || [];
+
                   return (
-                    <motion.button
-                      key={cat}
-                      className={`sidebar__category mobile-category-panel__item ${
-                        isActive ? "sidebar__category--active" : "sidebar__category--sm"
-                      }`}
-                      onClick={() => {
-                        setActiveCategory(cat);
-                        setMobileCategoriesOpen(false);
-                      }}
-                      layout
-                      transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    >
-                      {cat === "All"
-                        ? t("all").toUpperCase()
-                        : t(cat.toLowerCase()).toUpperCase()}
-                    </motion.button>
+                    <div key={cat}>
+                      <motion.button
+                        className={`sidebar__category mobile-category-panel__item ${
+                          isActive ? "sidebar__category--active" : "sidebar__category--sm"
+                        }`}
+                        onClick={() => {
+                          setActiveCategory(cat);
+                          if (subcategories.length === 0) {
+                            setMobileCategoriesOpen(false);
+                          }
+                        }}
+                        layout
+                        transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                      >
+                        {(t(cat.toLowerCase()) || cat).toUpperCase()}
+                      </motion.button>
+
+                      {/* Subcategories below active category on mobile */}
+                      <AnimatePresence>
+                        {isActive && subcategories.length > 0 && (
+                          <motion.div
+                            className="sidebar__subcategory-container"
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.25, ease: [0.25, 1, 0.5, 1] }}
+                          >
+                            {subcategories.map((sub) => {
+                              const isSubActive = activeSubcategory === sub;
+                              return (
+                                <button
+                                  key={sub}
+                                  className={`sidebar__subcategory-item ${
+                                    isSubActive ? "sidebar__subcategory-item--active" : ""
+                                  }`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveSubcategory(sub);
+                                    setMobileCategoriesOpen(false);
+                                  }}
+                                >
+                                  {(t(sub.toLowerCase()) || sub).toUpperCase()}
+                                </button>
+                              );
+                            })}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
                   );
                 })}
               </motion.div>

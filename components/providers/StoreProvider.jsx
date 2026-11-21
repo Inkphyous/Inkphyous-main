@@ -59,9 +59,18 @@ export function StoreProvider({ children }) {
   const [pdpVariantId, setPdpVariantIdState] = useState(null);
   const [pdpCategoryVacantLeft, setPdpCategoryVacantLeft] = useState(false);
 
-  const [activeCategoryState, setActiveCategoryState] = useState("All");
+  const [activeCategoryState, setActiveCategoryState] = useState(null);
+  const [activeSubcategoryState, setActiveSubcategoryState] = useState(null);
+
+  const setActiveSubcategory = useCallback((sub) => {
+    setActiveSubcategoryState(sub);
+    setActiveIndex(0);
+  }, []);
+  const activeSubcategory = activeSubcategoryState;
+
   const setActiveCategory = useCallback((cat) => {
     setActiveCategoryState(cat);
+    setActiveSubcategoryState(null); // reset subcategory; will auto-select first in effect
     setActiveIndex(0);
   }, []);
   const activeCategory = activeCategoryState;
@@ -122,15 +131,92 @@ export function StoreProvider({ children }) {
     );
   }, [wishlistItems]);
 
+  const [categoriesData, setCategoriesData] = useState([]);
+  const [subcategoryOrder, setSubcategoryOrder] = useState({});
+
   const categories = useMemo(() => {
+    if (categoriesData.length > 0) {
+      const activeCats = [...categoriesData]
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .map((c) => c.name);
+      const prodCats = new Set(products.map((p) => p.category).filter(Boolean));
+      const result = activeCats.filter((c) => prodCats.has(c));
+      for (const cat of prodCats) {
+        if (!result.includes(cat)) result.push(cat);
+      }
+      return result;
+    }
     const uniqueCats = [...new Set(products.map((p) => p.category).filter(Boolean))];
-    return ["All", ...uniqueCats];
-  }, [products]);
+    return uniqueCats;
+  }, [products, categoriesData]);
+
+  const categoryHierarchy = useMemo(() => {
+    const map = new Map();
+    for (const cat of categories) {
+      map.set(cat, new Set());
+    }
+    products.forEach((p) => {
+      const cat = p.category || "Uncategorized";
+      if (!map.has(cat)) map.set(cat, new Set());
+      if (p.subcategory) map.get(cat).add(p.subcategory);
+    });
+
+    return Array.from(map.entries()).map(([name, subSet]) => {
+      const catObj = categoriesData.find((c) => c.name === name);
+      const catId = catObj?.id || name;
+      const orderList = subcategoryOrder[catId] || subcategoryOrder[name] || [];
+      const subs = Array.from(subSet);
+
+      const sortedSubs = [...subs].sort((a, b) => {
+        const idxA = orderList.indexOf(a);
+        const idxB = orderList.indexOf(b);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return 0;
+      });
+
+      return {
+        name,
+        subcategories: sortedSubs,
+      };
+    });
+  }, [products, categories, categoriesData, subcategoryOrder]);
+
+  // Auto-select first category and first subcategory when products load
+  useEffect(() => {
+    if (categories.length > 0 && !activeCategoryState) {
+      const firstCat = categories[0];
+      setActiveCategoryState(firstCat);
+      const hierarchy = categoryHierarchy.find((c) => c.name === firstCat);
+      if (hierarchy && hierarchy.subcategories.length > 0 && !activeSubcategoryState) {
+        setActiveSubcategoryState(hierarchy.subcategories[0]);
+      }
+    }
+  }, [categories, categoryHierarchy, activeCategoryState, activeSubcategoryState]);
+
+  // Auto-select first subcategory when category changes
+  useEffect(() => {
+    if (activeCategoryState && !activeSubcategoryState) {
+      const hierarchy = categoryHierarchy.find((c) => c.name === activeCategoryState);
+      if (hierarchy && hierarchy.subcategories.length > 0) {
+        setActiveSubcategoryState(hierarchy.subcategories[0]);
+      }
+    }
+  }, [activeCategoryState, activeSubcategoryState, categoryHierarchy]);
 
   const filteredProducts = useMemo(() => {
-    if (activeCategory === "All") return products;
-    return products.filter((p) => p.category === activeCategory);
-  }, [products, activeCategory]);
+    let list = products;
+    if (activeCategory) {
+      list = list.filter((p) => p.category === activeCategory);
+    }
+    if (activeSubcategory) {
+      list = list.filter(
+        (p) => String(p.subcategory || "").toLowerCase() === activeSubcategory.toLowerCase()
+      );
+    }
+    return list;
+  }, [products, activeCategory, activeSubcategory]);
 
   useEffect(() => {
     const fetchBanner = async () => {
@@ -444,6 +530,12 @@ export function StoreProvider({ children }) {
         if (!active) return;
         if (response.ok && data?.success && Array.isArray(data.products) && data.products.length) {
           setProducts(data.products);
+          if (Array.isArray(data.categories)) {
+            setCategoriesData(data.categories);
+          }
+          if (data.subcategoryOrder) {
+            setSubcategoryOrder(data.subcategoryOrder);
+          }
           setCatalogSource(data.source || "supabase");
         } else {
           setProducts(buildProductsFromLocal());
@@ -732,6 +824,10 @@ export function StoreProvider({ children }) {
 
     normalizeProductSlug,
     bannerConfig,
+
+    activeSubcategory,
+    setActiveSubcategory,
+    categoryHierarchy,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

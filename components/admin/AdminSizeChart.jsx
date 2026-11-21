@@ -15,12 +15,17 @@ export default function AdminSizeChart() {
     const fetchCategories = async () => {
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return;
-      const { data, error } = await supabase.from('product_categories').select('name').order('position', { ascending: true });
-      if (data && data.length > 0) {
-        const catNames = data.map(c => c.name);
-        setCategories(catNames);
+      const [catRes, prodRes] = await Promise.all([
+        supabase.from('product_categories').select('name').order('position', { ascending: true }),
+        supabase.from('catalog_products').select('subcategory'),
+      ]);
+      const catNames = (catRes.data || []).map(c => c.name);
+      const subNames = Array.from(new Set((prodRes.data || []).map(p => p.subcategory).filter(Boolean)));
+      const combined = Array.from(new Set([...catNames, ...subNames]));
+      if (combined.length > 0) {
+        setCategories(combined);
         if (!selectedCategory) {
-          setSelectedCategory(catNames[0]);
+          setSelectedCategory(combined[0]);
         }
       } else {
         setIsLoading(false);

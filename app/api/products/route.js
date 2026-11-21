@@ -87,10 +87,24 @@ export async function GET() {
       return localResponse("Supabase catalog is empty.");
     }
 
+    let subcategoryOrder = {};
+    try {
+      const { data: orderData } = await supabase
+        .from("size_charts")
+        .select("chart_data")
+        .eq("category", "__catalog_order__")
+        .single();
+      if (orderData?.chart_data?.subcategoryOrder) {
+        subcategoryOrder = orderData.chart_data.subcategoryOrder;
+      }
+    } catch (_) {}
+
     return NextResponse.json({
       success: true,
       source: "supabase",
       products: composedProducts,
+      categories: (categoriesResult.data || []).filter((c) => c.is_active !== false),
+      subcategoryOrder,
     });
   } catch (error) {
     return localResponse(error?.message || "Unexpected products API error.");

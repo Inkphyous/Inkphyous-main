@@ -5,7 +5,17 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useStore } from "./providers/StoreProvider";
 
 export default function Sidebar() {
-  const { viewMode, activeCategory, setActiveCategory, categories, t, bannerConfig } = useStore();
+  const {
+    viewMode,
+    activeCategory,
+    setActiveCategory,
+    activeSubcategory,
+    setActiveSubcategory,
+    categories,
+    categoryHierarchy,
+    t,
+    bannerConfig,
+  } = useStore();
   const [showBannerPopup, setShowBannerPopup] = useState(false);
   const isVisible = viewMode === "carousel" || viewMode === "grid";
 
@@ -20,10 +30,13 @@ export default function Sidebar() {
           transition={{ type: "spring", stiffness: 260, damping: 30 }}
         >
 
-          {/* Categories — active one is large, others are small */}
+          {/* Categories with expanded subcategories */}
           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
             {categories.map((cat) => {
               const isActive = activeCategory === cat;
+              const catHierarchy = categoryHierarchy.find((c) => c.name === cat);
+              const subcategories = catHierarchy?.subcategories || [];
+
               return (
                 <div key={cat}>
                   <motion.button
@@ -34,8 +47,39 @@ export default function Sidebar() {
                     layout
                     transition={{ type: "spring", stiffness: 300, damping: 30 }}
                   >
-                    {cat === "All" ? t("all").toUpperCase() : t(cat.toLowerCase()).toUpperCase()}
+                    {(t(cat.toLowerCase()) || cat).toUpperCase()}
                   </motion.button>
+
+                  {/* Expanded subcategories below active category */}
+                  <AnimatePresence>
+                    {isActive && subcategories.length > 0 && (
+                      <motion.div
+                        className="sidebar__subcategory-container"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.25, ease: [0.25, 1, 0.5, 1] }}
+                      >
+                        {subcategories.map((sub) => {
+                          const isSubActive = activeSubcategory === sub;
+                          return (
+                            <button
+                              key={sub}
+                              className={`sidebar__subcategory-item ${
+                                isSubActive ? "sidebar__subcategory-item--active" : ""
+                              }`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveSubcategory(sub);
+                              }}
+                            >
+                              {(t(sub.toLowerCase()) || sub).toUpperCase()}
+                            </button>
+                          );
+                        })}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}

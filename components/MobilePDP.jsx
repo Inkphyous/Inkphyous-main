@@ -253,7 +253,7 @@ export default function MobilePDP({
                     display: "inline-block",
                   }}
                 >
-                  {t(product.category.toLowerCase())}
+                  {t((product.subcategory || product.category).toLowerCase())}
                 </motion.span>
               </AnimatePresence>
             </div>
@@ -575,7 +575,7 @@ export default function MobilePDP({
       />
       <MobileAccordion
         title="Size Chart"
-        content={<SizeChartContent category={product?.category || product?.subcategory || "Jerseys"} />}
+        content={<SizeChartContent category={product?.subcategory || product?.category || "Jerseys"} />}
         isOpen={activeAccordion === "size-chart"}
         onClick={() =>
           setActiveAccordion(

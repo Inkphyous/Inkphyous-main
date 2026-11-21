@@ -552,6 +552,48 @@ img {
   text-decoration: underline;
 }
 
+/* Subcategory container for expanded items below active category */
+.sidebar__subcategory-container {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 8px 12px;
+  overflow: hidden;
+}
+
+.sidebar__subcategory-item {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 500;
+  font-size: 26px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: transparent;
+  -webkit-text-stroke: 1.2px rgba(120, 120, 120, 0.5);
+  transition: all 0.25s ease;
+}
+
+.sidebar__subcategory-item:hover {
+  -webkit-text-stroke: 1.2px rgba(0, 0, 0, 0.7);
+}
+
+.sidebar__subcategory-item--active {
+  color: #e11d48;
+  -webkit-text-fill-color: #e11d48;
+  -webkit-text-stroke: 0;
+  font-weight: 600;
+}
+
+.sidebar__subcategory-item--active:hover {
+  color: #e11d48;
+  -webkit-text-fill-color: #e11d48;
+  -webkit-text-stroke: 0;
+}
 /* ============================================================
    MOBILE CATEGORY POPUP (hidden by default)
    ============================================================ */
@@ -1901,6 +1943,11 @@ body.lightbox-open .header__back-btn {
 
   .mobile-category-panel .sidebar__category--active {
     font-size: 34px;
+  }
+
+  .sidebar__subcategory-item {
+    font-size: 20px;
+    padding: 2px 0 2px 10px;
   }
 
   .carousel__stage {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, onIdTokenChanged, getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { initializeApp, getApps } from "firebase/app";
 import { app as defaultApp } from "@/lib/firebase";
-import { Plus, Save, Trash2, LogOut, Users, MessageSquare, Download, Package, X, Eye, EyeOff, CheckCircle, Truck, Bell, Search } from "lucide-react";
+import { Plus, Save, Trash2, LogOut, Users, MessageSquare, Download, Package, X, Eye, EyeOff, CheckCircle, Truck, Bell, Search, Edit2, FolderPlus, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { ref, onValue } from "firebase/database";
 import { getMessaging, getToken } from "firebase/messaging";
 import { db } from "@/lib/firebase";
@@ -363,6 +363,24 @@ export default function AdminPage() {
   const [queriesLoading, setQueriesLoading] = useState(false);
   const [draft, setDraft] = useState(emptyDraft());
   const [isNewCategory, setIsNewCategory] = useState(false);
+  const [isNewSubcategory, setIsNewSubcategory] = useState(false);
+
+  const selectedCatObj = useMemo(() => {
+    return (catalog?.categories || []).find(
+      (c) => c.name === draft.category.name || c.id === draft.category.id
+    );
+  }, [catalog, draft.category]);
+
+  const availableSubcategories = useMemo(() => {
+    if (!selectedCatObj) return [];
+    const fromSubs = (catalog?.subcategories || [])
+      .filter((s) => s.category_id === selectedCatObj.id)
+      .map((s) => s.name);
+    const fromProds = (catalog?.products || [])
+      .filter((p) => p.category_id === selectedCatObj.id && p.subcategory)
+      .map((p) => p.subcategory);
+    return Array.from(new Set([...fromSubs, ...fromProds])).filter(Boolean);
+  }, [catalog, selectedCatObj]);
   const [uploadingKey, setUploadingKey] = useState("");
   const [ordersList, setOrdersList] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -384,6 +402,113 @@ export default function AdminPage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   
   const [discountEligibilityModal, setDiscountEligibilityModal] = useState({ open: false, productId: null, productName: "", validOnPurchases: [1,2,3,4,5,99], loading: false });
+
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [orderedCatList, setOrderedCatList] = useState([]);
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  const openOrderModal = () => {
+    const list = (catalog?.categories || [])
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      .map((cat) => {
+        const fromSubs = (catalog?.subcategories || [])
+          .filter((s) => s.category_id === cat.id)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+          .map((s) => s.name);
+        const fromProds = (catalog?.products || [])
+          .filter((p) => p.category_id === cat.id && p.subcategory)
+          .map((p) => p.subcategory);
+        const combined = Array.from(new Set([...fromSubs, ...fromProds])).filter(Boolean);
+        const orderList = catalog?.subcategoryOrder?.[cat.id] || catalog?.subcategoryOrder?.[cat.name] || [];
+        if (orderList.length > 0) {
+          combined.sort((a, b) => {
+            const idxA = orderList.indexOf(a);
+            const idxB = orderList.indexOf(b);
+            if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+            if (idxA !== -1) return -1;
+            if (idxB !== -1) return 1;
+            return 0;
+          });
+        }
+        return {
+          id: cat.id,
+          name: cat.name,
+          slug: cat.slug,
+          subcategories: combined,
+        };
+      });
+    setOrderedCatList(list);
+    setOrderModalOpen(true);
+  };
+
+  const moveCategory = (index, direction) => {
+    const targetIndex = direction === "up" ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= orderedCatList.length) return;
+    const updated = [...orderedCatList];
+    const [moved] = updated.splice(index, 1);
+    updated.splice(targetIndex, 0, moved);
+    setOrderedCatList(updated);
+  };
+
+  const moveSubcategory = (catIndex, subIndex, direction) => {
+    const targetIndex = direction === "up" ? subIndex - 1 : subIndex + 1;
+    const cat = orderedCatList[catIndex];
+    if (!cat || targetIndex < 0 || targetIndex >= cat.subcategories.length) return;
+    const updatedSubs = [...cat.subcategories];
+    const [moved] = updatedSubs.splice(subIndex, 1);
+    updatedSubs.splice(targetIndex, 0, moved);
+
+    const updatedList = [...orderedCatList];
+    updatedList[catIndex] = {
+      ...cat,
+      subcategories: updatedSubs,
+    };
+    setOrderedCatList(updatedList);
+  };
+
+  const handleSaveOrder = async () => {
+    if (!idToken) return;
+    setSavingOrder(true);
+    try {
+      const categoryOrder = orderedCatList.map((cat, idx) => ({
+        id: cat.id,
+        name: cat.name,
+        position: idx,
+      }));
+      const subcategoryOrder = {};
+      for (const cat of orderedCatList) {
+        subcategoryOrder[cat.id] = cat.subcategories;
+        subcategoryOrder[cat.name] = cat.subcategories;
+      }
+
+      const res = await fetch("/api/admin/catalog", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          operation: "updateCatalogOrder",
+          payload: {
+            categoryOrder,
+            subcategoryOrder,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCatalog(data);
+        setOrderModalOpen(false);
+        alert("Order saved successfully! Categories and subcategories will appear in this order on the main website.");
+      } else {
+        alert(data?.error || (res.status === 401 ? "Session expired. Please re-login." : `Failed to save order (Server status ${res.status}). Please refresh and try again.`));
+      }
+    } catch (err) {
+      alert(err.message || "Failed to save order");
+    } finally {
+      setSavingOrder(false);
+    }
+  };
 
 
   const adminAuth = useMemo(() => {
@@ -833,6 +958,7 @@ export default function AdminPage() {
   const startAddNew = () => {
     setDraft(emptyDraft());
     setIsNewCategory(false);
+    setIsNewSubcategory(false);
     setActiveTab("add");
   };
 
@@ -876,6 +1002,7 @@ export default function AdminPage() {
       variants: entry.variants?.length ? entry.variants : [emptyVariant()],
     });
     setIsNewCategory(false);
+    setIsNewSubcategory(false);
     setActiveTab("add");
   };
 
@@ -1108,6 +1235,126 @@ export default function AdminPage() {
     }
   };
 
+  const handleCreateCategoryNamed = async (name) => {
+    if (!name || !name.trim() || !idToken) return;
+    setSaveLoading(true);
+    setSaveStatus("Creating category...");
+    try {
+      const res = await fetch("/api/admin/catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ operation: "createCategory", payload: { name: name.trim() } }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCatalog(data);
+      } else {
+        alert(data?.error || "Failed to create category");
+      }
+    } finally {
+      setSaveLoading(false);
+      setSaveStatus("");
+    }
+  };
+
+  const handleUpdateCategory = async (catId, currentName) => {
+    const updatedName = window.prompt("Enter new category name:", currentName);
+    if (!updatedName || updatedName.trim() === currentName || !idToken) return;
+    setSaveLoading(true);
+    setSaveStatus("Updating category...");
+    try {
+      const res = await fetch("/api/admin/catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ operation: "updateCategory", payload: { id: catId, name: updatedName.trim() } }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCatalog(data);
+      } else {
+        alert(data?.error || "Failed to update category name");
+      }
+    } finally {
+      setSaveLoading(false);
+      setSaveStatus("");
+    }
+  };
+
+  const handleCreateSubcategory = async (catId) => {
+    const subName = window.prompt("Enter new subcategory name:");
+    if (!subName || !subName.trim() || !idToken) return;
+    setSaveLoading(true);
+    setSaveStatus("Creating subcategory...");
+    try {
+      const res = await fetch("/api/admin/catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ operation: "createSubcategory", payload: { categoryId: catId, name: subName.trim() } }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCatalog(data);
+      } else {
+        alert(data?.error || "Failed to create subcategory");
+      }
+    } finally {
+      setSaveLoading(false);
+      setSaveStatus("");
+    }
+  };
+
+  const handleUpdateSubcategory = async (catId, oldSubName) => {
+    const newSubName = window.prompt(`Rename subcategory "${oldSubName}" to:`, oldSubName);
+    if (!newSubName || newSubName.trim() === oldSubName || !idToken) return;
+    setSaveLoading(true);
+    setSaveStatus("Updating subcategory...");
+    try {
+      const res = await fetch("/api/admin/catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          operation: "updateSubcategory",
+          payload: { categoryId: catId, oldName: oldSubName, newName: newSubName.trim() },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCatalog(data);
+      } else {
+        alert(data?.error || "Failed to update subcategory name");
+      }
+    } finally {
+      setSaveLoading(false);
+      setSaveStatus("");
+    }
+  };
+
+  const handleDeleteSubcategory = async (catId, subName) => {
+    if (!window.confirm(`Are you sure you want to delete subcategory "${subName}"? Products in it will have their subcategory cleared.`)) return;
+    if (!idToken) return;
+    setSaveLoading(true);
+    setSaveStatus("Deleting subcategory...");
+    try {
+      const res = await fetch("/api/admin/catalog", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          operation: "deleteSubcategory",
+          payload: { categoryId: catId, name: subName },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCatalog(data);
+      } else {
+        alert(data?.error || "Failed to delete subcategory");
+      }
+    } finally {
+      setSaveLoading(false);
+      setSaveStatus("");
+    }
+  };
+
   const toggleVisibility = async (type, id, is_active) => {
     if (!idToken || !id) return;
     setSaveLoading(true);
@@ -1305,7 +1552,32 @@ export default function AdminPage() {
         
         {activeTab === "products" && (
           <section>
-            <h1 className="admin-title">Products</h1>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+              <h1 className="admin-title" style={{ margin: 0 }}>Products</h1>
+              <div className="admin-row">
+                <button
+                  className="admin-btn"
+                  onClick={() => openOrderModal()}
+                  title="Arrange Category and Subcategory Order"
+                  style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                >
+                  <ArrowUpDown size={14} /> Order
+                </button>
+                <button
+                  className="admin-btn"
+                  onClick={() => {
+                    const name = window.prompt("Enter new category name:");
+                    if (name && name.trim()) handleCreateCategoryNamed(name.trim());
+                  }}
+                  title="Create a new top-level category"
+                >
+                  <FolderPlus size={14} /> Add Category
+                </button>
+                <button className="admin-btn admin-btn--primary" onClick={startAddNew}>
+                  <Plus size={14} /> Add Product
+                </button>
+              </div>
+            </div>
             {catalogLoading ? <p className="admin-muted">Loading...</p> : null}
             {(catalog?.categories || []).sort((a, b) => a.position - b.position).map((category) => {
               const categoryProducts = groupedProducts.filter((entry) => entry.category?.id === category.id);
@@ -1317,6 +1589,20 @@ export default function AdminPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
                   <h3>{category.name} {!categoryIsActive && "(Hidden)"}</h3>
                   <div className="admin-row">
+                    <button
+                      className="admin-btn"
+                      onClick={() => handleUpdateCategory(category.id, category.name)}
+                      title="Rename Category"
+                    >
+                      <Edit2 size={14} /> Rename
+                    </button>
+                    <button
+                      className="admin-btn"
+                      onClick={() => handleCreateSubcategory(category.id)}
+                      title="Add Subcategory under this category"
+                    >
+                      <Plus size={14} /> Add Subcategory
+                    </button>
                     <button 
                       className="admin-btn" 
                       onClick={() => toggleVisibility('category', category.id, !categoryIsActive)}
@@ -1332,6 +1618,65 @@ export default function AdminPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Subcategory list for this category */}
+                {(() => {
+                  const catSubs = (catalog?.subcategories || []).filter((s) => s.category_id === category.id);
+                  const catProdSubs = Array.from(new Set(categoryProducts.map((cp) => cp.product.subcategory).filter(Boolean)));
+                  const allSubNames = Array.from(new Set([...catSubs.map((s) => s.name), ...catProdSubs]));
+
+                  return (
+                    <div style={{ marginBottom: "1.25rem", display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                      <span style={{ fontSize: "12px", color: "#6b7280", fontWeight: "600", textTransform: "uppercase" }}>Subcategories:</span>
+                      {allSubNames.length === 0 ? (
+                        <span style={{ fontSize: "12px", color: "#9ca3af", fontStyle: "italic" }}>No subcategories yet</span>
+                      ) : (
+                        allSubNames.map((subName) => (
+                          <div
+                            key={subName}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              padding: "4px 10px",
+                              background: "#f3f4f6",
+                              borderRadius: "16px",
+                              fontSize: "12px",
+                              fontWeight: "600",
+                              color: "#374151",
+                              border: "1px solid #e5e7eb",
+                            }}
+                          >
+                            <span>{subName}</span>
+                            <button
+                              onClick={() => handleUpdateSubcategory(category.id, subName)}
+                              title={`Rename subcategory "${subName}"`}
+                              style={{ background: "none", border: "none", cursor: "pointer", padding: "1px", color: "#4b5563", display: "flex" }}
+                            >
+                              <Edit2 size={11} />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteSubcategory(category.id, subName)}
+                              title={`Delete subcategory "${subName}"`}
+                              style={{ background: "none", border: "none", cursor: "pointer", padding: "1px", color: "#ef4444", display: "flex" }}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                      <button
+                        className="admin-btn"
+                        style={{ fontSize: "11px", padding: "3px 8px" }}
+                        onClick={() => handleCreateSubcategory(category.id)}
+                        title="Add new subcategory"
+                      >
+                        <Plus size={11} /> Add
+                      </button>
+                    </div>
+                  );
+                })()}
+
                 <div className="admin-product-grid">
                   {categoryProducts
                     .map((entry) => (
@@ -1339,7 +1684,7 @@ export default function AdminPage() {
                         <div className="admin-product-card__head">
                           <div>
                             <h4>{entry.product.brand || "No Brand"} {entry.product.is_active === false && <span style={{color: "#ef4444", fontSize: "12px"}}>(Unpublished)</span>}</h4>
-                            <p className="admin-muted">{entry.product.name} • {entry.variants.length} color variants</p>
+                            <p className="admin-muted">{entry.product.name} • {entry.product.subcategory && <span style={{ color: "#2563eb", fontWeight: "600" }}>[{entry.product.subcategory}] • </span>}{entry.variants.length} color variants</p>
                           </div>
                           <div className="admin-row">
                             <button 
@@ -1842,7 +2187,15 @@ export default function AdminPage() {
                       setDraft((prev) => ({ ...prev, category: { ...prev.category, name: "" } }));
                     } else {
                       setIsNewCategory(false);
-                      setDraft((prev) => ({ ...prev, category: { ...prev.category, name: val } }));
+                      const catMatch = (catalog?.categories || []).find((c) => c.name === val);
+                      setDraft((prev) => ({
+                        ...prev,
+                        category: {
+                          id: catMatch?.id || "",
+                          name: val,
+                          slug: catMatch?.slug || "",
+                        },
+                      }));
                     }
                   }}
                   style={{ marginBottom: isNewCategory ? "0.5rem" : "0" }}
@@ -1860,7 +2213,42 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setDraft((prev) => ({ ...prev, category: { ...prev.category, name: e.target.value } }))
                     }
-                    placeholder="New Category Name (e.g., Jerseys)"
+                    placeholder="New Category Name (e.g., Concept)"
+                  />
+                )}
+              </label>
+
+              <label>
+                Subcategory
+                <select
+                  className="admin-light-select"
+                  value={isNewSubcategory ? "+ Add New Subcategory" : (draft.product.subcategory || "")}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "+ Add New Subcategory") {
+                      setIsNewSubcategory(true);
+                      setDraft((prev) => ({ ...prev, product: { ...prev.product, subcategory: "" } }));
+                    } else {
+                      setIsNewSubcategory(false);
+                      setDraft((prev) => ({ ...prev, product: { ...prev.product, subcategory: val } }));
+                    }
+                  }}
+                  style={{ marginBottom: isNewSubcategory ? "0.5rem" : "0" }}
+                >
+                  <option value="">Select Subcategory</option>
+                  {availableSubcategories.map((sub) => (
+                    <option key={sub} value={sub}>{sub}</option>
+                  ))}
+                  <option value="+ Add New Subcategory">+ Add New Subcategory</option>
+                </select>
+                {isNewSubcategory && (
+                  <input
+                    className="admin-light-input"
+                    value={draft.product.subcategory || ""}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, product: { ...prev.product, subcategory: e.target.value } }))
+                    }
+                    placeholder="New Subcategory Name (e.g., Jerseys)"
                   />
                 )}
               </label>
@@ -2575,6 +2963,214 @@ export default function AdminPage() {
             >
               {discountEligibilityModal.loading ? "Saving..." : "Save Preferences"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Category & Subcategory Order Modal */}
+      {orderModalOpen && (
+        <div className="admin-order-modal">
+          <div className="admin-order-modal__overlay" onClick={() => !savingOrder && setOrderModalOpen(false)} />
+          <div className="admin-order-modal__content" style={{ maxWidth: '640px', width: '90%', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+            <div className="admin-order-modal__header" style={{ paddingBottom: '12px', borderBottom: '1px solid #e5e7eb' }}>
+              <div>
+                <h3 style={{ color: '#111827', margin: 0, fontSize: '18px', fontWeight: '700' }}>
+                  Arrange Category & Subcategory Order
+                </h3>
+                <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#6b7280' }}>
+                  Rearrange which categories and subcategories appear above or below in the main website sidebar.
+                </p>
+              </div>
+              <button 
+                type="button"
+                onClick={() => !savingOrder && setOrderModalOpen(false)} 
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}
+                disabled={savingOrder}
+              >
+                <X size={20} color="#374151" />
+              </button>
+            </div>
+            
+            <div className="admin-order-modal__body" style={{ overflowY: 'auto', flex: 1, padding: '16px 4px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {orderedCatList.length === 0 ? (
+                <p style={{ color: '#9ca3af', fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>No categories found to order.</p>
+              ) : (
+                orderedCatList.map((cat, catIdx) => (
+                  <div 
+                    key={cat.id || cat.name}
+                    style={{
+                      border: '1px solid #e5e7eb',
+                      borderRadius: '10px',
+                      padding: '12px 14px',
+                      background: '#ffffff',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+                    }}
+                  >
+                    {/* Category Item Row */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: cat.subcategories?.length > 0 ? '10px' : '0' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '6px',
+                          background: '#111827',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: '700'
+                        }}>
+                          {catIdx + 1}
+                        </span>
+                        <div>
+                          <strong style={{ fontSize: '15px', color: '#111827', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                            {cat.name}
+                          </strong>
+                          <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '8px' }}>
+                            ({cat.subcategories?.length || 0} subcategories)
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Category Move Up / Down */}
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button
+                          type="button"
+                          className="admin-btn"
+                          disabled={catIdx === 0}
+                          onClick={() => moveCategory(catIdx, "up")}
+                          style={{
+                            padding: '4px 8px',
+                            opacity: catIdx === 0 ? 0.35 : 1,
+                            cursor: catIdx === 0 ? 'not-allowed' : 'pointer'
+                          }}
+                          title="Move Category Up"
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn"
+                          disabled={catIdx === orderedCatList.length - 1}
+                          onClick={() => moveCategory(catIdx, "down")}
+                          style={{
+                            padding: '4px 8px',
+                            opacity: catIdx === orderedCatList.length - 1 ? 0.35 : 1,
+                            cursor: catIdx === orderedCatList.length - 1 ? 'not-allowed' : 'pointer'
+                          }}
+                          title="Move Category Down"
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Subcategories under this category */}
+                    {cat.subcategories && cat.subcategories.length > 0 && (
+                      <div style={{
+                        marginTop: '8px',
+                        padding: '10px 12px',
+                        background: '#f9fafb',
+                        borderRadius: '8px',
+                        border: '1px solid #f3f4f6',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px'
+                      }}>
+                        <div style={{ fontSize: '11px', fontWeight: '600', color: '#6b7280', textTransform: 'uppercase', marginBottom: '2px' }}>
+                          Subcategory Order (appears in this order in sidebar):
+                        </div>
+                        {cat.subcategories.map((sub, subIdx) => (
+                          <div
+                            key={sub}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '6px 10px',
+                              background: '#ffffff',
+                              border: '1px solid #e5e7eb',
+                              borderRadius: '6px'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '11px', color: '#9ca3af', fontWeight: '600', width: '16px' }}>
+                                {subIdx + 1}.
+                              </span>
+                              <span style={{ fontSize: '13px', fontWeight: '500', color: '#1f2937' }}>
+                                {sub}
+                              </span>
+                            </div>
+
+                            {/* Subcategory Move Up / Down */}
+                            <div style={{ display: 'flex', gap: '4px' }}>
+                              <button
+                                type="button"
+                                className="admin-btn"
+                                disabled={subIdx === 0}
+                                onClick={() => moveSubcategory(catIdx, subIdx, "up")}
+                                style={{
+                                  padding: '2px 6px',
+                                  fontSize: '11px',
+                                  opacity: subIdx === 0 ? 0.35 : 1,
+                                  cursor: subIdx === 0 ? 'not-allowed' : 'pointer'
+                                }}
+                                title="Move Subcategory Up"
+                              >
+                                <ArrowUp size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-btn"
+                                disabled={subIdx === cat.subcategories.length - 1}
+                                onClick={() => moveSubcategory(catIdx, subIdx, "down")}
+                                style={{
+                                  padding: '2px 6px',
+                                  fontSize: '11px',
+                                  opacity: subIdx === cat.subcategories.length - 1 ? 0.35 : 1,
+                                  cursor: subIdx === cat.subcategories.length - 1 ? 'not-allowed' : 'pointer'
+                                }}
+                                title="Move Subcategory Down"
+                              >
+                                <ArrowDown size={11} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: '10px',
+              paddingTop: '14px',
+              borderTop: '1px solid #e5e7eb'
+            }}>
+              <button
+                type="button"
+                className="admin-btn"
+                disabled={savingOrder}
+                onClick={() => setOrderModalOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn--primary"
+                disabled={savingOrder}
+                onClick={handleSaveOrder}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Save size={14} />
+                {savingOrder ? "Saving Order..." : "Save Order"}
+              </button>
+            </div>
           </div>
         </div>
       )}

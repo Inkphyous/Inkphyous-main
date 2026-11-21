@@ -48,13 +48,58 @@ async function getCatalog(supabase) {
     sizes = { data: [], error: null };
   }
 
+  let subcategories = await supabase
+    .from("product_subcategories")
+    .select("*")
+    .order("position", { ascending: true });
+
+  if (
+    subcategories.error &&
+    /product_subcategories|schema cache|Could not find the table/i.test(
+      subcategories.error.message || ""
+    )
+  ) {
+    const distinctSubs = [];
+    const seen = new Set();
+    for (const prod of products.data || []) {
+      if (prod.category_id && prod.subcategory) {
+        const key = `${prod.category_id}|${prod.subcategory}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          distinctSubs.push({
+            id: key,
+            category_id: prod.category_id,
+            name: prod.subcategory,
+            slug: slugify(prod.subcategory),
+            position: distinctSubs.length,
+          });
+        }
+      }
+    }
+    subcategories = { data: distinctSubs, error: null };
+  }
+
   const errors = [categories, products, colors, variants, images, sizes]
     .map((result) => result.error)
     .filter(Boolean);
   if (errors.length) throw new Error(errors[0].message);
 
+  let subcategoryOrder = {};
+  try {
+    const { data: orderData } = await supabase
+      .from("size_charts")
+      .select("chart_data")
+      .eq("category", "__catalog_order__")
+      .single();
+    if (orderData?.chart_data?.subcategoryOrder) {
+      subcategoryOrder = orderData.chart_data.subcategoryOrder;
+    }
+  } catch (_) {}
+
   return {
     categories: categories.data || [],
+    subcategories: subcategories.data || [],
+    subcategoryOrder,
     products: products.data || [],
     colors: colors.data || [],
     variants: variants.data || [],
@@ -130,6 +175,20 @@ async function upsertProductPayload(supabase, payload) {
   if (productError) throw new Error(productError.message);
   const productRow = productRows?.[0];
   if (!productRow) throw new Error("Product upsert failed.");
+
+  if (productInput.subcategory && categoryRow.id) {
+    try {
+      await supabase.from("product_subcategories").upsert(
+        {
+          category_id: categoryRow.id,
+          name: productInput.subcategory,
+          slug: slugify(productInput.subcategory),
+          position: 0,
+        },
+        { onConflict: "category_id,slug" }
+      );
+    } catch (_) {}
+  }
 
   let firstMainImage = null;
   const enabledSizes = new Set();
@@ -328,16 +387,136 @@ export async function POST(request) {
     const supabase = getSupabaseAdmin();
     const body = await request.json();
     const operation = body?.operation || "upsertProduct";
-    if (operation !== "upsertProduct") {
-      return jsonError("Unsupported operation.");
+
+    if (operation === "upsertProduct") {
+      await upsertProductPayload(supabase, body?.payload || {});
+    } else if (operation === "createCategory") {
+      const { name, slug, position } = body.payload || {};
+      if (!name) return jsonError("Category name is required.");
+      const catSlug = slug || slugify(name);
+      const { error } = await supabase.from("product_categories").upsert(
+        { name, slug: catSlug, position: Number(position || 0) },
+        { onConflict: "slug" }
+      );
+      if (error) throw new Error(error.message);
+    } else if (operation === "updateCategory") {
+      const { id, name, slug, position } = body.payload || {};
+      if (!id || !name) return jsonError("Category id and name are required.");
+      const updateData = { name };
+      if (slug) updateData.slug = slugify(slug);
+      if (position !== undefined) updateData.position = Number(position);
+      const { error } = await supabase.from("product_categories").update(updateData).eq("id", id);
+      if (error) throw new Error(error.message);
+    } else if (operation === "deleteCategory") {
+      const { id } = body.payload || {};
+      if (!id) return jsonError("Category id is required.");
+      const { error } = await supabase.from("product_categories").delete().eq("id", id);
+      if (error) throw new Error(error.message);
+    } else if (operation === "createSubcategory") {
+      const { categoryId, name, slug, position } = body.payload || {};
+      if (!categoryId || !name) return jsonError("Category and subcategory name are required.");
+      const subSlug = slug || slugify(name);
+      try {
+        await supabase.from("product_subcategories").upsert(
+          { category_id: categoryId, name, slug: subSlug, position: Number(position || 0) },
+          { onConflict: "category_id,slug" }
+        );
+      } catch (_) {}
+    } else if (operation === "updateSubcategory") {
+      const { categoryId, oldName, newName, id } = body.payload || {};
+      if (!categoryId || !oldName || !newName) {
+        return jsonError("categoryId, oldName and newName are required.");
+      }
+      try {
+        if (id && !id.includes("|")) {
+          await supabase.from("product_subcategories").update({ name: newName, slug: slugify(newName) }).eq("id", id);
+        } else {
+          await supabase.from("product_subcategories").update({ name: newName, slug: slugify(newName) }).eq("category_id", categoryId).eq("name", oldName);
+        }
+      } catch (_) {}
+      const { error: prodErr } = await supabase
+        .from("catalog_products")
+        .update({ subcategory: newName })
+        .eq("category_id", categoryId)
+        .eq("subcategory", oldName);
+      if (prodErr) throw new Error(prodErr.message);
+    } else if (operation === "deleteSubcategory") {
+      const { categoryId, name, id } = body.payload || {};
+      if (!categoryId || !name) return jsonError("categoryId and name are required.");
+      try {
+        if (id && !id.includes("|")) {
+          await supabase.from("product_subcategories").delete().eq("id", id);
+        } else {
+          await supabase.from("product_subcategories").delete().eq("category_id", categoryId).eq("name", name);
+        }
+      } catch (_) {}
+      await supabase
+        .from("catalog_products")
+        .update({ subcategory: null })
+        .eq("category_id", categoryId)
+        .eq("subcategory", name);
+    } else if (operation === "updateCatalogOrder") {
+      const { categoryOrder, subcategoryOrder } = body.payload || {};
+
+      if (Array.isArray(categoryOrder)) {
+        for (let i = 0; i < categoryOrder.length; i++) {
+          const item = categoryOrder[i];
+          const catId = typeof item === "string" ? item : item?.id;
+          if (catId) {
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(catId);
+            if (isUuid) {
+              await supabase
+                .from("product_categories")
+                .update({ position: i })
+                .eq("id", catId);
+            } else {
+              await supabase
+                .from("product_categories")
+                .update({ position: i })
+                .eq("name", catId);
+            }
+          }
+        }
+      }
+
+      if (subcategoryOrder && typeof subcategoryOrder === "object") {
+        for (const [catId, subList] of Object.entries(subcategoryOrder)) {
+          if (Array.isArray(subList)) {
+            const isCatUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(catId);
+            for (let i = 0; i < subList.length; i++) {
+              const subName = subList[i];
+              if (isCatUuid) {
+                try {
+                  await supabase
+                    .from("product_subcategories")
+                    .update({ position: i })
+                    .eq("category_id", catId)
+                    .eq("name", subName);
+                } catch (_) {}
+              }
+            }
+          }
+        }
+
+        try {
+          await supabase.from("size_charts").upsert(
+            {
+              category: "__catalog_order__",
+              chart_data: { subcategoryOrder },
+            },
+            { onConflict: "category" }
+          );
+        } catch (_) {}
+      }
+    } else {
+      return jsonError("Unsupported operation: " + operation);
     }
 
-    await upsertProductPayload(supabase, body?.payload || {});
     const data = await getCatalog(supabase);
     return NextResponse.json({ success: true, ...data });
   } catch (error) {
     if (error.message === "Unauthorized") return jsonError(error.message, 401);
-    return jsonError(error.message || "Failed to upsert product.", 500);
+    return jsonError(error.message || "Failed to perform catalog operation.", 500);
   }
 }
 
@@ -351,6 +530,25 @@ export async function DELETE(request) {
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get("productId");
     const categoryId = searchParams.get("categoryId");
+    const subcategoryId = searchParams.get("subcategoryId");
+    const subcategoryName = searchParams.get("subcategoryName");
+    const subcategoryCatId = searchParams.get("subcategoryCatId");
+
+    if (subcategoryId || (subcategoryCatId && subcategoryName)) {
+      if (subcategoryId && !subcategoryId.includes("|")) {
+        try {
+          await supabase.from("product_subcategories").delete().eq("id", subcategoryId);
+        } catch (_) {}
+      }
+      if (subcategoryCatId && subcategoryName) {
+        try {
+          await supabase.from("product_subcategories").delete().eq("category_id", subcategoryCatId).eq("name", subcategoryName);
+        } catch (_) {}
+        await supabase.from("catalog_products").update({ subcategory: null }).eq("category_id", subcategoryCatId).eq("subcategory", subcategoryName);
+      }
+      const data = await getCatalog(supabase);
+      return NextResponse.json({ success: true, ...data });
+    }
 
     if (categoryId) {
       // Delete category

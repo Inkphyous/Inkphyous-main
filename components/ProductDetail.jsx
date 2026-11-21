@@ -676,7 +676,7 @@ export default function ProductDetail() {
                       exit={{ y: "-150%", transition: { duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0 } }}
                       style={{ display: "inline-block" }}
                     >
-                      {t(product.category.toLowerCase())}
+                      {t((product.subcategory || product.category).toLowerCase())}
                     </motion.span>
                   </AnimatePresence>
                 </div>
@@ -749,7 +749,7 @@ export default function ProductDetail() {
                             exit={{ y: "-150%", transition: { duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0 } }}
                             style={{ display: "inline-block" }}
                           >
-                            {t(product.category.toLowerCase())}
+                            {t((product.subcategory || product.category).toLowerCase())}
                           </motion.span>
                         </AnimatePresence>
                       </div>
@@ -842,7 +842,7 @@ export default function ProductDetail() {
                     </ul>
                   }
                     isOpen={activeAccordion === "shipping"} onClick={() => setActiveAccordion(activeAccordion === "shipping" ? null : "shipping")} />
-                  <Accordion title="Size Chart" content={<SizeChartContent category={product?.category || product?.subcategory || "Jerseys"} />}
+                  <Accordion title="Size Chart" content={<SizeChartContent category={product?.subcategory || product?.category || "Jerseys"} />}
                     isOpen={activeAccordion === "size-chart"} onClick={() => setActiveAccordion(activeAccordion === "size-chart" ? null : "size-chart")} />
 
 

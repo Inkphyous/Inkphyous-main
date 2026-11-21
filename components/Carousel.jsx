@@ -120,7 +120,10 @@ export default function Carousel() {
   const currentVariantIdx = variants.findIndex(v => v.id === (pdpVariantId || variants[0]?.id));
   const safeVariantIdx = currentVariantIdx === -1 ? 0 : currentVariantIdx;
 
-  const isJerseyPDP = isPDP && String(pdpCenterProduct?.category || "").toLowerCase().includes("jersey");
+  const isJerseyPDP =
+    isPDP &&
+    (String(pdpCenterProduct?.category || "").toLowerCase().includes("jersey") ||
+      String(pdpCenterProduct?.subcategory || "").toLowerCase().includes("jersey"));
 
   const swipeToNeighbor = useCallback(
     (dir) => {
@@ -397,7 +400,9 @@ export default function Carousel() {
         {carouselItems.map(({ key, slot, product, img, alt }, idx) => {
           const isCenter = slot === "center";
           const isVisible = slot === "center" || slot === "left" || slot === "right";
-          const isJersey = String(product.category || "").toLowerCase().includes("jersey");
+          const isJersey =
+            String(product.category || "").toLowerCase().includes("jersey") ||
+            String(product.subcategory || "").toLowerCase().includes("jersey");
 
           return (
             <motion.div

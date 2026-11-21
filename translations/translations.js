@@ -88,6 +88,11 @@ export const translations = {
         loginSubtitle: "Sign in with your email and password or create a profile if you are new.",
         continue: "CONTINUE",
         signUp: "Sign Up",
+        concept: "CONCEPT",
+        jorts: "JORTS",
+        all: "ALL",
+        test: "TEST",
+        "sub-test": "SUB-TEST",
     },
     ar: {
         account: "الحساب",
@@ -174,5 +179,10 @@ export const translations = {
         loginSubtitle: "قم بتسجيل الدخول ببريدك الإلكتروني وكلمة المرور أو قم بإنشاء ملف تعريف إذا كنت جديدًا.",
         continue: "استمرار",
         signUp: "التسجيل",
+        concept: "كونسبت",
+        jorts: "جورتس",
+        all: "الكل",
+        test: "اختبار",
+        "sub-test": "اختبار فرعي",
     },
 };
