@@ -78,6 +78,7 @@ function emptyDraft() {
       reviews: "",
       position: 0,
       isActive: true,
+      status: "published",
     },
     variants: [emptyVariant()],
   };
@@ -371,16 +372,35 @@ export default function AdminPage() {
     );
   }, [catalog, draft.category]);
 
+  const allCommonSubcategories = useMemo(() => {
+    const names = new Set();
+    (catalog?.allSubcategories || []).forEach((s) => {
+      if (s?.name) names.add(s.name);
+    });
+    (catalog?.subcategories || []).forEach((s) => {
+      if (s?.name) names.add(s.name);
+    });
+    (catalog?.products || []).forEach((p) => {
+      if (p?.subcategory) names.add(p.subcategory);
+    });
+    Object.keys(catalog?.subcategoryTypes || {}).forEach((key) => {
+      if (key && !key.includes("|")) names.add(key);
+    });
+    return Array.from(names).filter(Boolean);
+  }, [catalog]);
+
   const availableSubcategories = useMemo(() => {
-    if (!selectedCatObj) return [];
-    const fromSubs = (catalog?.subcategories || [])
-      .filter((s) => s.category_id === selectedCatObj.id)
-      .map((s) => s.name);
-    const fromProds = (catalog?.products || [])
-      .filter((p) => p.category_id === selectedCatObj.id && p.subcategory)
-      .map((p) => p.subcategory);
-    return Array.from(new Set([...fromSubs, ...fromProds])).filter(Boolean);
-  }, [catalog, selectedCatObj]);
+    if (!selectedCatObj) return allCommonSubcategories;
+    const currentCatSubs = [
+      ...(catalog?.subcategories || [])
+        .filter((s) => s.category_id === selectedCatObj.id)
+        .map((s) => s.name),
+      ...(catalog?.products || [])
+        .filter((p) => p.category_id === selectedCatObj.id && p.subcategory)
+        .map((p) => p.subcategory),
+    ].filter(Boolean);
+    return Array.from(new Set([...currentCatSubs, ...allCommonSubcategories])).filter(Boolean);
+  }, [catalog, selectedCatObj, allCommonSubcategories]);
   const [uploadingKey, setUploadingKey] = useState("");
   const [ordersList, setOrdersList] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -406,6 +426,17 @@ export default function AdminPage() {
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [orderedCatList, setOrderedCatList] = useState([]);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [subcategoryModal, setSubcategoryModal] = useState({
+    open: false,
+    mode: "edit",
+    categoryId: "",
+    categoryName: "",
+    oldName: "",
+    name: "",
+    wearType: "top",
+    isNewInput: false,
+    saving: false,
+  });
 
   const openOrderModal = () => {
     const list = (catalog?.categories || [])
@@ -957,6 +988,8 @@ export default function AdminPage() {
 
   const startAddNew = () => {
     setDraft(emptyDraft());
+    setPendingUploads({});
+    setDeletedImages([]);
     setIsNewCategory(false);
     setIsNewSubcategory(false);
     setActiveTab("add");
@@ -998,9 +1031,12 @@ export default function AdminPage() {
         reviews: product.reviews || "",
         position: product.position || 0,
         isActive: product.is_active !== false,
+        status: product.details?.status === "coming_soon" ? "coming_soon" : "published",
       },
       variants: entry.variants?.length ? entry.variants : [emptyVariant()],
     });
+    setPendingUploads({});
+    setDeletedImages([]);
     setIsNewCategory(false);
     setIsNewSubcategory(false);
     setActiveTab("add");
@@ -1064,22 +1100,64 @@ export default function AdminPage() {
   };
 
   const saveDraft = async () => {
-    if (!idToken) return;
+    let activeToken = idToken;
+    if (adminAuth.currentUser) {
+      try {
+        activeToken = await adminAuth.currentUser.getIdToken();
+        if (activeToken && activeToken !== idToken) setIdToken(activeToken);
+      } catch (_) {}
+    }
+    if (!activeToken) {
+      alert("Session expired. Please sign in again.");
+      return;
+    }
+
     setSaveLoading(true);
     setSaveStatus("Uploading Images...");
     try {
+      // Collect only pending upload keys currently referenced by variants in draft
+      const referencedKeys = new Set();
+      draft.variants.forEach((v) => {
+        if (v._mainPendingKey) referencedKeys.add(v._mainPendingKey);
+        (v._galleryPendingKeys || []).forEach((k) => referencedKeys.add(k));
+      });
+
       // 1. Upload pending images
-      const uploadPromises = Object.entries(pendingUploads).map(async ([key, uploadInfo]) => {
-        const formData = new FormData();
-        formData.append("file", uploadInfo.file);
-        formData.append("folder", uploadInfo.folder);
-        const res = await fetch("/api/admin/upload", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${idToken}` },
-          body: formData,
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.success) throw new Error("Failed to upload " + key);
+      const uploadEntries = Object.entries(pendingUploads).filter(([key]) =>
+        referencedKeys.size > 0 ? referencedKeys.has(key) : true
+      );
+      const uploadPromises = uploadEntries.map(async ([key, uploadInfo]) => {
+        const sendUpload = async (tokenToUse) => {
+          const formData = new FormData();
+          formData.append("file", uploadInfo.file);
+          formData.append("folder", uploadInfo.folder || "admin/uploads");
+          return fetch("/api/admin/upload", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${tokenToUse}` },
+            body: formData,
+          });
+        };
+
+        let res = await sendUpload(activeToken);
+        if (res.status === 401 && adminAuth.currentUser) {
+          try {
+            const refreshed = await adminAuth.currentUser.getIdToken(true);
+            if (refreshed) {
+              activeToken = refreshed;
+              setIdToken(refreshed);
+              res = await sendUpload(activeToken);
+            }
+          } catch (_) {}
+        }
+
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          throw new Error(
+            data?.error
+              ? `Failed to upload ${key}: ${data.error}`
+              : `Failed to upload ${key} (HTTP ${res.status})`
+          );
+        }
         return { key, url: data.url };
       });
       
@@ -1151,7 +1229,7 @@ export default function AdminPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
+          Authorization: `Bearer ${activeToken}`,
         },
         body: JSON.stringify({ operation: "upsertProduct", payload }),
       });
@@ -1168,7 +1246,7 @@ export default function AdminPage() {
             method: "DELETE",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${idToken}`,
+              Authorization: `Bearer ${activeToken}`,
             },
             body: JSON.stringify({ urls: deletedImages }),
           });
@@ -1181,10 +1259,13 @@ export default function AdminPage() {
       setPendingUploads({});
       setDeletedImages([]);
 
-      await loadCatalog(idToken); // Reload properly from backend
+      await loadCatalog(activeToken); // Reload properly from backend
       alert("Product saved successfully!");
       setActiveTab("products");
       setDraft(emptyDraft());
+    } catch (err) {
+      console.error("Save draft error:", err);
+      alert(err?.message || "Failed to save product. Please try again.");
     } finally {
       setSaveLoading(false);
       setSaveStatus("");
@@ -1280,49 +1361,83 @@ export default function AdminPage() {
     }
   };
 
-  const handleCreateSubcategory = async (catId) => {
-    const subName = window.prompt("Enter new subcategory name:");
-    if (!subName || !subName.trim() || !idToken) return;
-    setSaveLoading(true);
-    setSaveStatus("Creating subcategory...");
-    try {
-      const res = await fetch("/api/admin/catalog", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ operation: "createSubcategory", payload: { categoryId: catId, name: subName.trim() } }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        setCatalog(data);
-      } else {
-        alert(data?.error || "Failed to create subcategory");
-      }
-    } finally {
-      setSaveLoading(false);
-      setSaveStatus("");
-    }
+  const getSubcategoryWearType = (catId, subName) => {
+    const types = catalog?.subcategoryTypes || {};
+    const direct = types[`${catId}|${subName}`] || types[subName];
+    if (direct === "top" || direct === "bottom") return direct;
+    return /jort|pant|short|trouser|bottom|track|jogger|cargo|denim|skirt/i.test(String(subName || ""))
+      ? "bottom"
+      : "top";
   };
 
-  const handleUpdateSubcategory = async (catId, oldSubName) => {
-    const newSubName = window.prompt(`Rename subcategory "${oldSubName}" to:`, oldSubName);
-    if (!newSubName || newSubName.trim() === oldSubName || !idToken) return;
+  const handleCreateSubcategory = (catId, catName = "") => {
+    setSubcategoryModal({
+      open: true,
+      mode: "create",
+      categoryId: catId,
+      categoryName: catName,
+      oldName: "",
+      name: "",
+      wearType: "top",
+      isNewInput: allCommonSubcategories.length === 0,
+      saving: false,
+    });
+  };
+
+  const handleUpdateSubcategory = (catId, oldSubName, catName = "") => {
+    setSubcategoryModal({
+      open: true,
+      mode: "edit",
+      categoryId: catId,
+      categoryName: catName,
+      oldName: oldSubName,
+      name: oldSubName,
+      wearType: getSubcategoryWearType(catId, oldSubName),
+      isNewInput: false,
+      saving: false,
+    });
+  };
+
+  const handleSaveSubcategoryModal = async (e) => {
+    if (e) e.preventDefault();
+    const trimmed = String(subcategoryModal.name || "").trim();
+    if (!trimmed || !subcategoryModal.categoryId || !idToken) return;
+
+    setSubcategoryModal((prev) => ({ ...prev, saving: true }));
     setSaveLoading(true);
-    setSaveStatus("Updating subcategory...");
+    setSaveStatus(subcategoryModal.mode === "create" ? "Creating subcategory..." : "Updating subcategory...");
     try {
+      const operation = subcategoryModal.mode === "create" ? "createSubcategory" : "updateSubcategory";
+      const payload =
+        subcategoryModal.mode === "create"
+          ? {
+              categoryId: subcategoryModal.categoryId,
+              name: trimmed,
+              wearType: subcategoryModal.wearType,
+            }
+          : {
+              categoryId: subcategoryModal.categoryId,
+              oldName: subcategoryModal.oldName,
+              newName: trimmed,
+              wearType: subcategoryModal.wearType,
+            };
+
       const res = await fetch("/api/admin/catalog", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({
-          operation: "updateSubcategory",
-          payload: { categoryId: catId, oldName: oldSubName, newName: newSubName.trim() },
-        }),
+        body: JSON.stringify({ operation, payload }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setCatalog(data);
+        setSubcategoryModal((prev) => ({ ...prev, open: false, saving: false }));
       } else {
-        alert(data?.error || "Failed to update subcategory name");
+        alert(data?.error || "Failed to save subcategory");
+        setSubcategoryModal((prev) => ({ ...prev, saving: false }));
       }
+    } catch (err) {
+      alert(err.message || "Failed to save subcategory");
+      setSubcategoryModal((prev) => ({ ...prev, saving: false }));
     } finally {
       setSaveLoading(false);
       setSaveStatus("");
@@ -1373,6 +1488,31 @@ export default function AdminPage() {
         setCatalog(data);
       } else {
         alert(data.error || `Failed to update ${type} visibility.`);
+      }
+    } finally {
+      setSaveLoading(false);
+      setSaveStatus("");
+    }
+  };
+
+  const toggleProductStatus = async (id, status) => {
+    if (!idToken || !id) return;
+    setSaveLoading(true);
+    setSaveStatus("Updating product status...");
+    try {
+      const res = await fetch(`/api/admin/catalog`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ type: "product_status", id, status }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        setCatalog(data);
+      } else {
+        alert(data.error || "Failed to update product status.");
       }
     } finally {
       setSaveLoading(false);
@@ -1598,7 +1738,7 @@ export default function AdminPage() {
                     </button>
                     <button
                       className="admin-btn"
-                      onClick={() => handleCreateSubcategory(category.id)}
+                      onClick={() => handleCreateSubcategory(category.id, category.name)}
                       title="Add Subcategory under this category"
                     >
                       <Plus size={14} /> Add Subcategory
@@ -1631,7 +1771,9 @@ export default function AdminPage() {
                       {allSubNames.length === 0 ? (
                         <span style={{ fontSize: "12px", color: "#9ca3af", fontStyle: "italic" }}>No subcategories yet</span>
                       ) : (
-                        allSubNames.map((subName) => (
+                        allSubNames.map((subName) => {
+                          const wearType = getSubcategoryWearType(category.id, subName);
+                          return (
                           <div
                             key={subName}
                             style={{
@@ -1648,9 +1790,22 @@ export default function AdminPage() {
                             }}
                           >
                             <span>{subName}</span>
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                padding: "1px 6px",
+                                borderRadius: "10px",
+                                background: wearType === "bottom" ? "#fef3c7" : "#dbeafe",
+                                color: wearType === "bottom" ? "#92400e" : "#1e40af",
+                                textTransform: "uppercase",
+                                fontWeight: "700",
+                              }}
+                            >
+                              {wearType}
+                            </span>
                             <button
-                              onClick={() => handleUpdateSubcategory(category.id, subName)}
-                              title={`Rename subcategory "${subName}"`}
+                              onClick={() => handleUpdateSubcategory(category.id, subName, category.name)}
+                              title={`Edit subcategory "${subName}"`}
                               style={{ background: "none", border: "none", cursor: "pointer", padding: "1px", color: "#4b5563", display: "flex" }}
                             >
                               <Edit2 size={11} />
@@ -1663,12 +1818,13 @@ export default function AdminPage() {
                               <Trash2 size={11} />
                             </button>
                           </div>
-                        ))
+                        );
+                        })
                       )}
                       <button
                         className="admin-btn"
                         style={{ fontSize: "11px", padding: "3px 8px" }}
-                        onClick={() => handleCreateSubcategory(category.id)}
+                        onClick={() => handleCreateSubcategory(category.id, category.name)}
                         title="Add new subcategory"
                       >
                         <Plus size={11} /> Add
@@ -1678,44 +1834,118 @@ export default function AdminPage() {
                 })()}
 
                 <div className="admin-product-grid">
-                  {categoryProducts
-                    .map((entry) => (
-                      <article key={entry.product.id} className="admin-product-card" style={{ opacity: entry.product.is_active !== false ? 1 : 0.6 }}>
+                  {categoryProducts.map((entry) => {
+                    const isComingSoon = entry.product.details?.status === "coming_soon";
+                    const isHidden = entry.product.is_active === false;
+
+                    return (
+                      <article
+                        key={entry.product.id}
+                        className="admin-product-card"
+                        style={{ opacity: !isHidden ? 1 : 0.6 }}
+                      >
                         <div className="admin-product-card__head">
                           <div>
-                            <h4>{entry.product.brand || "No Brand"} {entry.product.is_active === false && <span style={{color: "#ef4444", fontSize: "12px"}}>(Unpublished)</span>}</h4>
-                            <p className="admin-muted">{entry.product.name} • {entry.product.subcategory && <span style={{ color: "#2563eb", fontWeight: "600" }}>[{entry.product.subcategory}] • </span>}{entry.variants.length} color variants</p>
+                            <h4>
+                              {entry.product.brand || "No Brand"}
+                              {isComingSoon && (
+                                <span style={{ color: "#f59e0b", fontSize: "12px", marginLeft: "6px" }}>
+                                  (Coming Soon)
+                                </span>
+                              )}
+                              {isHidden && (
+                                <span style={{ color: "#ef4444", fontSize: "12px", marginLeft: "6px" }}>
+                                  (Hidden)
+                                </span>
+                              )}
+                            </h4>
+                            <p className="admin-muted">
+                              {entry.product.name} •{" "}
+                              {entry.product.subcategory && (
+                                <span style={{ color: "#2563eb", fontWeight: "600" }}>
+                                  [{entry.product.subcategory}] •{" "}
+                                </span>
+                              )}
+                              {entry.variants.length} color variants
+                            </p>
                           </div>
-                          <div className="admin-row">
-                            <button 
-                              className="admin-btn" 
-                              onClick={() => toggleVisibility('product', entry.product.id, entry.product.is_active === false)}
+                          <div className="admin-row" style={{ alignItems: "flex-start" }}>
+                            <button
+                              className="admin-btn"
+                              style={
+                                isComingSoon
+                                  ? { background: "#92400e", color: "#fef3c7", borderColor: "#f59e0b" }
+                                  : undefined
+                              }
+                              onClick={() =>
+                                toggleProductStatus(
+                                  entry.product.id,
+                                  isComingSoon ? "published" : "coming_soon"
+                                )
+                              }
+                              title={
+                                isComingSoon
+                                  ? "Publish product (unlock PDP)"
+                                  : "Unpublish product (show as Coming Soon)"
+                              }
                             >
-                               {entry.product.is_active !== false ? "Unpublish" : "Publish"}
+                              {isComingSoon ? "Publish" : "Unpublish"}
                             </button>
-                            <button className="admin-btn" onClick={() => startEdit(entry)}>Edit</button>
-                            <button 
-                              className="admin-btn" 
+                            <button className="admin-btn" onClick={() => startEdit(entry)}>
+                              Edit
+                            </button>
+                            <button
+                              className="admin-btn"
                               style={{ background: "#16a34a", color: "white", borderColor: "#16a34a" }}
                               onClick={() => {
                                 setDiscountEligibilityModal({
                                   open: true,
                                   productId: entry.product.id,
                                   productName: entry.product.name,
-                                  validOnPurchases: entry.product.discount_valid_on_purchases || [1,2,3,4,5,99],
-                                  loading: false
+                                  validOnPurchases: entry.product.discount_valid_on_purchases || [
+                                    1, 2, 3, 4, 5, 99,
+                                  ],
+                                  loading: false,
                                 });
                               }}
                               title="Discount Eligibility"
                             >
                               %
                             </button>
-                            <button
-                              className="admin-btn admin-btn--danger"
-                              onClick={() => deleteProduct(entry.product.id)}
+                            <div
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "6px",
+                                alignItems: "stretch",
+                              }}
                             >
-                              <Trash2 size={14} />
-                            </button>
+                              <button
+                                className="admin-btn admin-btn--danger"
+                                onClick={() => deleteProduct(entry.product.id)}
+                                title="Delete product"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                              <button
+                                className="admin-btn"
+                                style={
+                                  isHidden
+                                    ? {
+                                        background: "#7f1d1d",
+                                        color: "#fecaca",
+                                        borderColor: "#ef4444",
+                                      }
+                                    : undefined
+                                }
+                                onClick={() =>
+                                  toggleVisibility("product", entry.product.id, isHidden)
+                                }
+                                title={isHidden ? "Unhide product" : "Hide product from everywhere"}
+                              >
+                                {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                              </button>
+                            </div>
                           </div>
                         </div>
                         <div className="admin-chip-row">
@@ -1726,7 +1956,8 @@ export default function AdminPage() {
                           ))}
                         </div>
                       </article>
-                    ))}
+                    );
+                  })}
                 </div>
               </div>
             )})}
@@ -2262,6 +2493,20 @@ export default function AdminPage() {
                   }
                   placeholder="Inkphyous"
                 />
+              </label>
+
+              <label>
+                Status
+                <select
+                  className="admin-light-select"
+                  value={draft.product.status || "published"}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, product: { ...prev.product, status: e.target.value } }))
+                  }
+                >
+                  <option value="published">Published (Live)</option>
+                  <option value="coming_soon">Unpublished (Coming Soon)</option>
+                </select>
               </label>
 
               <label>
@@ -3171,6 +3416,211 @@ export default function AdminPage() {
                 {savingOrder ? "Saving Order..." : "Save Order"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit / Create Subcategory Modal */}
+      {subcategoryModal.open && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              padding: '24px',
+              width: '100%',
+              maxWidth: '440px',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.12)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '700', color: '#111827' }}>
+                  {subcategoryModal.mode === "create" ? "Add Subcategory" : "Edit Subcategory"}
+                </h2>
+                {subcategoryModal.categoryName && (
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#6b7280' }}>
+                    Category: {subcategoryModal.categoryName}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => !subcategoryModal.saving && setSubcategoryModal((prev) => ({ ...prev, open: false }))}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}
+                disabled={subcategoryModal.saving}
+              >
+                <X size={20} color="#374151" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSubcategoryModal} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {subcategoryModal.mode === "create" ? (
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
+                    Select Subcategory
+                  </label>
+                  <select
+                    value={subcategoryModal.isNewInput ? "+ Add New Subcategory" : (subcategoryModal.name || "")}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "+ Add New Subcategory") {
+                        setSubcategoryModal((prev) => ({
+                          ...prev,
+                          isNewInput: true,
+                          name: "",
+                          wearType: "top",
+                        }));
+                      } else {
+                        setSubcategoryModal((prev) => ({
+                          ...prev,
+                          isNewInput: false,
+                          name: val,
+                          wearType: getSubcategoryWearType(prev.categoryId, val),
+                        }));
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      fontSize: '14px',
+                      color: '#111827',
+                      background: '#ffffff',
+                      outline: 'none',
+                      marginBottom: subcategoryModal.isNewInput ? '10px' : '0',
+                    }}
+                  >
+                    <option value="" disabled>Select an existing subcategory</option>
+                    {allCommonSubcategories.map((subName) => {
+                      const alreadyInCat =
+                        (catalog?.subcategories || []).some(
+                          (s) => s.category_id === subcategoryModal.categoryId && s.name === subName
+                        ) ||
+                        (catalog?.products || []).some(
+                          (p) => p.category_id === subcategoryModal.categoryId && p.subcategory === subName
+                        );
+                      return (
+                        <option key={subName} value={subName} disabled={alreadyInCat}>
+                          {subName} ({getSubcategoryWearType(subcategoryModal.categoryId, subName)}){alreadyInCat ? " — Already added" : ""}
+                        </option>
+                      );
+                    })}
+                    <option value="+ Add New Subcategory">+ Add New Subcategory</option>
+                  </select>
+
+                  {subcategoryModal.isNewInput && (
+                    <input
+                      type="text"
+                      required
+                      value={subcategoryModal.name}
+                      onChange={(e) => setSubcategoryModal((prev) => ({ ...prev, name: e.target.value }))}
+                      placeholder="Enter new subcategory name (e.g. Hoodies)"
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '14px',
+                        color: '#111827',
+                        outline: 'none',
+                      }}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
+                    Subcategory Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={subcategoryModal.name}
+                    onChange={(e) => setSubcategoryModal((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder="e.g. Jerseys, Hoodies, Jorts, Track Pants"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      fontSize: '14px',
+                      color: '#111827',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '8px' }}>
+                  Wear Type (Menu Bar Section &amp; Loading Skeleton)
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  {[
+                    { value: "top", label: "Top", desc: "Shirts, Jerseys, Hoodies" },
+                    { value: "bottom", label: "Bottom", desc: "Jorts, Pants, Shorts" },
+                  ].map((opt) => {
+                    const selected = subcategoryModal.wearType === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setSubcategoryModal((prev) => ({ ...prev, wearType: opt.value }))}
+                        style={{
+                          padding: '12px',
+                          borderRadius: '10px',
+                          border: selected ? '2px solid #e11d48' : '1px solid #e5e7eb',
+                          background: selected ? '#fff1f2' : '#f9fafb',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <div style={{ fontSize: '14px', fontWeight: '700', color: selected ? '#be123c' : '#111827' }}>
+                          {opt.label}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '2px' }}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '10px', borderTop: '1px solid #e5e7eb' }}>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  disabled={subcategoryModal.saving}
+                  onClick={() => setSubcategoryModal((prev) => ({ ...prev, open: false }))}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="admin-btn admin-btn--primary"
+                  disabled={subcategoryModal.saving || !subcategoryModal.name.trim()}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Save size={14} />
+                  {subcategoryModal.saving ? "Saving..." : "Save Subcategory"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

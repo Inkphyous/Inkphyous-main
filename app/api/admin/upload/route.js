@@ -9,10 +9,11 @@ function jsonError(message, status = 400) {
 
 function sanitizeSegment(value) {
   return String(value || "")
-    .trim()
-    .replace(/[\\/:*?"<>|]+/g, "")
-    .replace(/\s+/g, "-")
-    .toLowerCase();
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 export async function POST(request) {
@@ -28,13 +29,16 @@ export async function POST(request) {
     if (!file || typeof file === "string") return jsonError("file is required.");
 
     const fileBuffer = Buffer.from(await file.arrayBuffer());
-    const ext = path.extname(file.name || "").toLowerCase();
-    const safeName = `${Date.now()}-${sanitizeSegment(path.basename(file.name || "image", ext))}${ext || ".jpg"}`;
-    const safeFolder = String(folder)
-      .split("/")
-      .map((segment) => sanitizeSegment(segment))
-      .filter(Boolean)
-      .join("/");
+    const rawExt = path.extname(file.name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const safeExt = rawExt ? `.${rawExt}` : ".webp";
+    const baseName = sanitizeSegment(path.basename(file.name || "image", path.extname(file.name || ""))) || "image";
+    const safeName = `${Date.now()}-${baseName}${safeExt}`;
+    const safeFolder =
+      String(folder)
+        .split("/")
+        .map((segment) => sanitizeSegment(segment))
+        .filter(Boolean)
+        .join("/") || "admin/uploads";
     const storagePath = `${safeFolder}/${safeName}`;
     const bucket = process.env.SUPABASE_STORAGE_BUCKET || "product-images";
 

@@ -7,6 +7,7 @@ export default function AdminBanners({ idToken }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeTemplate, setActiveTemplate] = useState("discount");
+  const [bannerEnabled, setBannerEnabled] = useState(true);
   
   // Data models for the templates
   const [discountContent, setDiscountContent] = useState({
@@ -28,10 +29,13 @@ export default function AdminBanners({ idToken }) {
         const data = await res.json();
         if (data.success && data.banner) {
           setActiveTemplate(data.banner.template_type);
+          setBannerEnabled(
+            data.banner.is_active !== false && data.banner.content?.enabled !== false
+          );
           if (data.banner.template_type === "discount") {
-            setDiscountContent(data.banner.content);
+            setDiscountContent((prev) => ({ ...prev, ...(data.banner.content || {}) }));
           } else if (data.banner.template_type === "gift") {
-            setGiftContent(data.banner.content);
+            setGiftContent((prev) => ({ ...prev, ...(data.banner.content || {}) }));
           }
         }
       } catch (err) {
@@ -43,8 +47,8 @@ export default function AdminBanners({ idToken }) {
     fetchBanner();
   }, []);
 
-  const handleSave = async () => {
-    if (!idToken) return;
+  const persistBanner = async (nextEnabled = bannerEnabled, showAlert = true) => {
+    if (!idToken) return false;
     setSaving(true);
     try {
       const content = activeTemplate === "discount" ? discountContent : giftContent;
@@ -57,21 +61,33 @@ export default function AdminBanners({ idToken }) {
         },
         body: JSON.stringify({
           template_type: activeTemplate,
-          content,
+          content: { ...content, enabled: nextEnabled },
+          enabled: nextEnabled,
         }),
       });
       const data = await res.json();
       if (data.success) {
-        alert("Banner updated successfully!");
+        if (showAlert) alert("Banner updated successfully!");
+        return true;
       } else {
         alert(data.error || "Failed to update banner");
+        return false;
       }
     } catch (err) {
       console.error("Failed to save banner:", err);
       alert("Error saving banner");
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = () => persistBanner(bannerEnabled, true);
+
+  const handleToggleEnabled = async () => {
+    const nextEnabled = !bannerEnabled;
+    setBannerEnabled(nextEnabled);
+    await persistBanner(nextEnabled, false);
   };
 
   const s = {
@@ -144,7 +160,47 @@ export default function AdminBanners({ idToken }) {
 
   return (
     <div style={s.container}>
-      <h2 style={s.title}>Banner Configuration</h2>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+        }}
+      >
+        <h2 style={s.title}>Banner Configuration</h2>
+        <button
+          type="button"
+          onClick={handleToggleEnabled}
+          disabled={saving}
+          title={bannerEnabled ? "Click to hide banner on homepage" : "Click to show banner on homepage"}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            padding: "6px 14px",
+            borderRadius: "999px",
+            border: bannerEnabled ? "1px solid #16a34a" : "1px solid #52525b",
+            background: bannerEnabled ? "#14532d" : "#27272a",
+            color: bannerEnabled ? "#bbf7d0" : "#e4e4e7",
+            fontSize: "12px",
+            fontWeight: "700",
+            letterSpacing: "0.6px",
+            cursor: saving ? "wait" : "pointer",
+            transition: "all 0.2s ease",
+          }}
+        >
+          <span
+            style={{
+              width: "8px",
+              height: "8px",
+              borderRadius: "50%",
+              background: bannerEnabled ? "#22c55e" : "#71717a",
+            }}
+          />
+          {bannerEnabled ? "ON" : "OFF"}
+        </button>
+      </div>
       
       <div style={s.formGroup}>
         <label style={s.label}>Select Template</label>

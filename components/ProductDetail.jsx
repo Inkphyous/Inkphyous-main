@@ -9,6 +9,7 @@ import { useStore } from "./providers/StoreProvider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import Footer from "./Footer";
 import MobilePDP from "./MobilePDP";
+import ProductImage from "./ProductImage";
 
 function Accordion({ title, content, isOpen, onClick }) {
   return (
@@ -137,6 +138,7 @@ export default function ProductDetail() {
     closePDP,
     t,
     language,
+    getWearType,
   } = useStore();
 
   const [selectedSize, setSelectedSize] = useState("");
@@ -340,7 +342,7 @@ export default function ProductDetail() {
         
         if (isMobileSize) {
           const baseScale = 1.05;
-          const baseTranslateY = 16;
+          const baseTranslateY = 18;
           
           const extraScale = baseScale + progress * 0.1;
           const currentTranslateY = baseTranslateY - progress * 4;
@@ -355,7 +357,7 @@ export default function ProductDetail() {
           const extraScale = 1.2 + progress * 0.3;
           const blur = progress * 10;
           const opacity = 1 - progress * 0.3;
-          stage.style.transform = `translateY(-${15 - progress * 8}%) scale(${extraScale})`;
+          stage.style.transform = `translateY(-${18 - progress * 8}%) scale(${extraScale})`;
           stage.style.filter = `blur(${blur}px)`;
           stage.style.opacity = `${opacity}`;
         }
@@ -593,7 +595,17 @@ export default function ProductDetail() {
                   onTouchMove={handleTouchMoveLightbox}
                   onTouchEnd={handleTouchEndLightbox}
                   style={{ zIndex: 1000, touchAction: "none" }}>
-                  <img src={galleryImages[lightboxIndex]} alt={`${product.name} view ${lightboxIndex + 1}`} className="pdp-lightbox__image" style={{ pointerEvents: "none" }} />
+                  <ProductImage
+                    src={galleryImages[lightboxIndex]}
+                    alt={`${product.name} view ${lightboxIndex + 1}`}
+                    wearType={getWearType(product?.subcategory, product)}
+                    category={product?.category}
+                    subcategory={product?.subcategory}
+                    name={product?.name}
+                    imgClassName="pdp-lightbox__image"
+                    imgStyle={{ pointerEvents: "none" }}
+                    loading="eager"
+                  />
                 </motion.div>
                 {galleryImages.length > 1 && zoomLevel === 1 && !isMobile && (
                   <button className="pdp-lightbox__arrow pdp-lightbox__arrow--right"
@@ -710,9 +722,18 @@ export default function ProductDetail() {
                   damping: 25,
                 }}
                 onClick={() => setLightboxIndex(idx)}
-                style={{ cursor: "pointer" }}
+                style={{ cursor: "pointer", minHeight: "340px" }}
               >
-                <img src={img} alt={`${product.name} view ${idx + 1}`} loading="lazy" decoding="async" />
+                <ProductImage
+                  src={img}
+                  alt={`${product.name} view ${idx + 1}`}
+                  wearType={getWearType(product?.subcategory, product)}
+                  category={product?.category}
+                  subcategory={product?.subcategory}
+                  name={product?.name}
+                  loading="lazy"
+                  decoding="async"
+                />
               </motion.div>
             ))}
           </div>
@@ -828,7 +849,16 @@ export default function ProductDetail() {
                     {galleryImages.map((img, idx) => (
                       <button key={`mobile-preview-${variant.id}-${idx}`} className="pdp-overlay__mobile-preview"
                         onClick={() => setLightboxIndex(idx)} aria-label={`Preview image ${idx + 1}`}>
-                        <img src={img} alt={`${product.name} preview ${idx + 1}`} loading="lazy" decoding="async" />
+                        <ProductImage
+                          src={img}
+                          alt={`${product.name} preview ${idx + 1}`}
+                          wearType={getWearType(product?.subcategory, product)}
+                          category={product?.category}
+                          subcategory={product?.subcategory}
+                          name={product?.name}
+                          loading="lazy"
+                          decoding="async"
+                        />
                       </button>
                     ))}
                   </div>
@@ -922,10 +952,15 @@ export default function ProductDetail() {
                 onClick={(e) => e.stopPropagation()}
                 style={{ zIndex: 1000 }}
               >
-                <img
+                <ProductImage
                   src={galleryImages[lightboxIndex]}
                   alt={`${product.name} view ${lightboxIndex + 1}`}
-                  className="pdp-lightbox__image"
+                  wearType={getWearType(product?.subcategory, product)}
+                  category={product?.category}
+                  subcategory={product?.subcategory}
+                  name={product?.name}
+                  imgClassName="pdp-lightbox__image"
+                  loading="eager"
                 />
               </motion.div>
 

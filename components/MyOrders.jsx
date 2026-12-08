@@ -6,6 +6,7 @@ import { useStore } from "./providers/StoreProvider";
 import { ArrowLeft, Package, ChevronDown, ChevronUp } from "lucide-react";
 import Header from "./Header";
 import Footer from "./Footer";
+import ProductImage from "./ProductImage";
 
 const STATUS_COLORS = {
   SUCCESS: { bg: "#dcfce7", color: "#166534", label: "Order Placed" },
@@ -207,7 +208,14 @@ export default function MyOrders() {
                         <div className="order-card__items">
                           {(order.cartItems || []).map((item, idx) => (
                             <div key={idx} className="order-card__item">
-                              <img src={item.image} alt={item.name} className="order-card__item-img" />
+                              <div className="order-card__item-img" style={{ flexShrink: 0, overflow: "hidden" }}>
+                                <ProductImage
+                                  src={item.image}
+                                  alt={item.name}
+                                  name={item.name}
+                                  imgStyle={{ width: "100%", height: "100%", objectFit: "contain" }}
+                                />
+                              </div>
                               <div>
                                 <p className="order-card__item-name">{item.name}</p>
                                 <p className="order-card__item-meta">

@@ -28,6 +28,7 @@ async function getProductBySlugOrId(productId) {
       .from("product_variants")
       .select("product_ref_id")
       .eq("product_id", productId)
+      .eq("is_active", true)
       .single();
       
     if (variantData && variantData.product_ref_id) {
@@ -35,12 +36,15 @@ async function getProductBySlugOrId(productId) {
         .from("catalog_products")
         .select("*")
         .eq("id", variantData.product_ref_id)
+        .eq("is_active", true)
         .single();
+       if (!realProduct || realProduct.details?.status === "coming_soon") return null;
        return realProduct;
     }
     return null;
   }
-  
+
+  if (data.details?.status === "coming_soon") return null;
   return data;
 }
 
