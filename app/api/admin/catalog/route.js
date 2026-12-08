@@ -11,6 +11,54 @@ function slugify(value) {
     .replace(/^-+|-+$/g, "");
 }
 
+function inferWearType(name) {
+  return /jort|pant|short|trouser|bottom|track|jogger|cargo|denim|skirt/i.test(String(name || ""))
+    ? "bottom"
+    : "top";
+}
+
+async function readCatalogMetadata(supabase) {
+  let subcategoryOrder = {};
+  let subcategoryTypes = {};
+  let categorySubcategories = {};
+  try {
+    const { data: orderData } = await supabase
+      .from("size_charts")
+      .select("chart_data")
+      .eq("category", "__catalog_order__")
+      .single();
+    if (orderData?.chart_data?.subcategoryOrder && typeof orderData.chart_data.subcategoryOrder === "object") {
+      subcategoryOrder = orderData.chart_data.subcategoryOrder;
+    }
+    if (orderData?.chart_data?.subcategoryTypes && typeof orderData.chart_data.subcategoryTypes === "object") {
+      subcategoryTypes = orderData.chart_data.subcategoryTypes;
+    }
+    if (orderData?.chart_data?.categorySubcategories && typeof orderData.chart_data.categorySubcategories === "object") {
+      categorySubcategories = orderData.chart_data.categorySubcategories;
+    }
+  } catch (_) {}
+  return { subcategoryOrder, subcategoryTypes, categorySubcategories };
+}
+
+async function saveCatalogMetadata(supabase, updates) {
+  try {
+    const current = await readCatalogMetadata(supabase);
+    const nextChartData = {
+      subcategoryOrder: updates.subcategoryOrder !== undefined ? updates.subcategoryOrder : current.subcategoryOrder,
+      subcategoryTypes: updates.subcategoryTypes !== undefined ? updates.subcategoryTypes : current.subcategoryTypes,
+      categorySubcategories:
+        updates.categorySubcategories !== undefined ? updates.categorySubcategories : current.categorySubcategories,
+    };
+    await supabase.from("size_charts").upsert(
+      {
+        category: "__catalog_order__",
+        chart_data: nextChartData,
+      },
+      { onConflict: "category" }
+    );
+  } catch (_) {}
+}
+
 function jsonError(message, status = 400) {
   return NextResponse.json({ success: false, error: message }, { status });
 }
@@ -84,22 +132,81 @@ async function getCatalog(supabase) {
     .filter(Boolean);
   if (errors.length) throw new Error(errors[0].message);
 
-  let subcategoryOrder = {};
-  try {
-    const { data: orderData } = await supabase
-      .from("size_charts")
-      .select("chart_data")
-      .eq("category", "__catalog_order__")
-      .single();
-    if (orderData?.chart_data?.subcategoryOrder) {
-      subcategoryOrder = orderData.chart_data.subcategoryOrder;
+  const { subcategoryOrder, subcategoryTypes: storedTypes, categorySubcategories } = await readCatalogMetadata(supabase);
+  const subcategoryTypes = { ...storedTypes };
+
+  const mergedSubs = [];
+  const seenCatSub = new Set();
+
+  for (const sub of subcategories.data || []) {
+    const subKey = `${sub.category_id}|${sub.name}`;
+    if (!seenCatSub.has(subKey)) {
+      seenCatSub.add(subKey);
+      mergedSubs.push(sub);
     }
-  } catch (_) {}
+    if (sub.wear_type && !subcategoryTypes[subKey]) {
+      subcategoryTypes[subKey] = sub.wear_type;
+    }
+    if (!subcategoryTypes[subKey] && !subcategoryTypes[sub.name]) {
+      subcategoryTypes[sub.name] = inferWearType(sub.name);
+    }
+  }
+
+  for (const [catId, subList] of Object.entries(categorySubcategories || {})) {
+    if (Array.isArray(subList)) {
+      for (const subName of subList) {
+        if (!subName) continue;
+        const subKey = `${catId}|${subName}`;
+        if (!seenCatSub.has(subKey)) {
+          seenCatSub.add(subKey);
+          mergedSubs.push({
+            id: subKey,
+            category_id: catId,
+            name: subName,
+            slug: slugify(subName),
+            position: mergedSubs.length,
+          });
+        }
+        if (!subcategoryTypes[subName]) {
+          subcategoryTypes[subName] = inferWearType(subName);
+        }
+      }
+    }
+  }
+
+  for (const prod of products.data || []) {
+    if (prod.category_id && prod.subcategory) {
+      const subKey = `${prod.category_id}|${prod.subcategory}`;
+      if (!seenCatSub.has(subKey)) {
+        seenCatSub.add(subKey);
+        mergedSubs.push({
+          id: subKey,
+          category_id: prod.category_id,
+          name: prod.subcategory,
+          slug: slugify(prod.subcategory),
+          position: mergedSubs.length,
+        });
+      }
+      if (!subcategoryTypes[prod.subcategory]) {
+        subcategoryTypes[prod.subcategory] = inferWearType(prod.subcategory);
+      }
+    }
+  }
+
+  const allSubcategoryNames = Array.from(
+    new Set(mergedSubs.map((s) => s.name).filter(Boolean))
+  );
 
   return {
     categories: categories.data || [],
-    subcategories: subcategories.data || [],
+    subcategories: mergedSubs,
+    allSubcategories: allSubcategoryNames.map((name) => ({
+      name,
+      wearType: subcategoryTypes[name] || inferWearType(name),
+    })),
     subcategoryOrder,
+    subcategoryTypes,
+    categorySubcategories,
     products: products.data || [],
     colors: colors.data || [],
     variants: variants.data || [],
@@ -188,6 +295,20 @@ async function upsertProductPayload(supabase, payload) {
         { onConflict: "category_id,slug" }
       );
     } catch (_) {}
+    const meta = await readCatalogMetadata(supabase);
+    const nextCatSubs = { ...meta.categorySubcategories };
+    const currentList = Array.isArray(nextCatSubs[categoryRow.id]) ? nextCatSubs[categoryRow.id] : [];
+    if (!currentList.includes(productInput.subcategory)) {
+      nextCatSubs[categoryRow.id] = [...currentList, productInput.subcategory];
+    }
+    const nextTypes = { ...meta.subcategoryTypes };
+    if (!nextTypes[productInput.subcategory]) {
+      nextTypes[productInput.subcategory] = inferWearType(productInput.subcategory);
+    }
+    await saveCatalogMetadata(supabase, {
+      categorySubcategories: nextCatSubs,
+      subcategoryTypes: nextTypes,
+    });
   }
 
   let firstMainImage = null;
@@ -350,6 +471,14 @@ async function upsertProductPayload(supabase, payload) {
   newDetails.migrated_sizes = true;
   newDetails.variant_sizes = variantSizesMap;
   newDetails.variant_semi_descriptions = variantSemiDescriptionsMap;
+  newDetails.status =
+    productInput.status === "coming_soon"
+      ? "coming_soon"
+      : productInput.status === "published"
+        ? "published"
+        : newDetails.status === "coming_soon"
+          ? "coming_soon"
+          : "published";
 
   const sizeOptions = enabledSizes.size ? [...enabledSizes] : [];
   const { error: updateProductError } = await supabase
@@ -413,33 +542,88 @@ export async function POST(request) {
       const { error } = await supabase.from("product_categories").delete().eq("id", id);
       if (error) throw new Error(error.message);
     } else if (operation === "createSubcategory") {
-      const { categoryId, name, slug, position } = body.payload || {};
+      const { categoryId, name, slug, position, wearType } = body.payload || {};
       if (!categoryId || !name) return jsonError("Category and subcategory name are required.");
-      const subSlug = slug || slugify(name);
+      const trimmedName = String(name).trim();
+      const subSlug = slug || slugify(trimmedName);
+      const resolvedWearType = wearType === "bottom" || wearType === "top" ? wearType : inferWearType(trimmedName);
       try {
         await supabase.from("product_subcategories").upsert(
-          { category_id: categoryId, name, slug: subSlug, position: Number(position || 0) },
+          { category_id: categoryId, name: trimmedName, slug: subSlug, position: Number(position || 0), wear_type: resolvedWearType },
           { onConflict: "category_id,slug" }
         );
       } catch (_) {}
+      const meta = await readCatalogMetadata(supabase);
+      const nextTypes = { ...meta.subcategoryTypes };
+      nextTypes[`${categoryId}|${trimmedName}`] = resolvedWearType;
+      nextTypes[trimmedName] = resolvedWearType;
+
+      const nextCatSubs = { ...meta.categorySubcategories };
+      const existingList = Array.isArray(nextCatSubs[categoryId]) ? nextCatSubs[categoryId] : [];
+      if (!existingList.includes(trimmedName)) {
+        nextCatSubs[categoryId] = [...existingList, trimmedName];
+      }
+      await saveCatalogMetadata(supabase, {
+        subcategoryTypes: nextTypes,
+        categorySubcategories: nextCatSubs,
+      });
     } else if (operation === "updateSubcategory") {
-      const { categoryId, oldName, newName, id } = body.payload || {};
+      const { categoryId, oldName, newName, wearType, id } = body.payload || {};
       if (!categoryId || !oldName || !newName) {
         return jsonError("categoryId, oldName and newName are required.");
       }
+      const trimmedNew = String(newName).trim();
+      const resolvedWearType = wearType === "bottom" || wearType === "top" ? wearType : inferWearType(trimmedNew);
       try {
+        const updateFields = { name: trimmedNew, slug: slugify(trimmedNew) };
+        if (wearType === "top" || wearType === "bottom") updateFields.wear_type = wearType;
         if (id && !id.includes("|")) {
-          await supabase.from("product_subcategories").update({ name: newName, slug: slugify(newName) }).eq("id", id);
+          await supabase.from("product_subcategories").update(updateFields).eq("id", id);
         } else {
-          await supabase.from("product_subcategories").update({ name: newName, slug: slugify(newName) }).eq("category_id", categoryId).eq("name", oldName);
+          await supabase.from("product_subcategories").update(updateFields).eq("category_id", categoryId).eq("name", oldName);
         }
       } catch (_) {}
-      const { error: prodErr } = await supabase
-        .from("catalog_products")
-        .update({ subcategory: newName })
-        .eq("category_id", categoryId)
-        .eq("subcategory", oldName);
-      if (prodErr) throw new Error(prodErr.message);
+      if (oldName !== trimmedNew) {
+        const { error: prodErr } = await supabase
+          .from("catalog_products")
+          .update({ subcategory: trimmedNew })
+          .eq("category_id", categoryId)
+          .eq("subcategory", oldName);
+        if (prodErr) throw new Error(prodErr.message);
+      }
+      const meta = await readCatalogMetadata(supabase);
+      const nextTypes = { ...meta.subcategoryTypes };
+      if (oldName !== trimmedNew) {
+        delete nextTypes[`${categoryId}|${oldName}`];
+        if (nextTypes[oldName] && !nextTypes[trimmedNew]) {
+          delete nextTypes[oldName];
+        }
+      }
+      nextTypes[`${categoryId}|${trimmedNew}`] = resolvedWearType;
+      nextTypes[trimmedNew] = resolvedWearType;
+
+      const nextOrder = { ...meta.subcategoryOrder };
+      if (oldName !== trimmedNew) {
+        for (const [k, arr] of Object.entries(nextOrder)) {
+          if (Array.isArray(arr)) {
+            nextOrder[k] = arr.map((s) => (s === oldName ? trimmedNew : s));
+          }
+        }
+      }
+
+      const nextCatSubs = { ...meta.categorySubcategories };
+      const catList = Array.isArray(nextCatSubs[categoryId]) ? nextCatSubs[categoryId] : [];
+      if (catList.includes(oldName)) {
+        nextCatSubs[categoryId] = Array.from(new Set(catList.map((s) => (s === oldName ? trimmedNew : s))));
+      } else if (!catList.includes(trimmedNew)) {
+        nextCatSubs[categoryId] = [...catList, trimmedNew];
+      }
+
+      await saveCatalogMetadata(supabase, {
+        subcategoryOrder: nextOrder,
+        subcategoryTypes: nextTypes,
+        categorySubcategories: nextCatSubs,
+      });
     } else if (operation === "deleteSubcategory") {
       const { categoryId, name, id } = body.payload || {};
       if (!categoryId || !name) return jsonError("categoryId and name are required.");
@@ -455,6 +639,24 @@ export async function POST(request) {
         .update({ subcategory: null })
         .eq("category_id", categoryId)
         .eq("subcategory", name);
+      const meta = await readCatalogMetadata(supabase);
+      const nextTypes = { ...meta.subcategoryTypes };
+      delete nextTypes[`${categoryId}|${name}`];
+
+      const nextCatSubs = { ...meta.categorySubcategories };
+      if (Array.isArray(nextCatSubs[categoryId])) {
+        nextCatSubs[categoryId] = nextCatSubs[categoryId].filter((s) => s !== name);
+      }
+      const nextOrder = { ...meta.subcategoryOrder };
+      if (Array.isArray(nextOrder[categoryId])) {
+        nextOrder[categoryId] = nextOrder[categoryId].filter((s) => s !== name);
+      }
+
+      await saveCatalogMetadata(supabase, {
+        subcategoryTypes: nextTypes,
+        categorySubcategories: nextCatSubs,
+        subcategoryOrder: nextOrder,
+      });
     } else if (operation === "updateCatalogOrder") {
       const { categoryOrder, subcategoryOrder } = body.payload || {};
 
@@ -498,15 +700,7 @@ export async function POST(request) {
           }
         }
 
-        try {
-          await supabase.from("size_charts").upsert(
-            {
-              category: "__catalog_order__",
-              chart_data: { subcategoryOrder },
-            },
-            { onConflict: "category" }
-          );
-        } catch (_) {}
+        await saveCatalogMetadata(supabase, { subcategoryOrder });
       }
     } else {
       return jsonError("Unsupported operation: " + operation);
@@ -594,7 +788,25 @@ export async function PATCH(request) {
     const body = await request.json();
     const { type, id, is_active } = body;
 
-    if (type === "product") {
+    if (type === "product_status") {
+      const nextStatus = body?.status === "coming_soon" ? "coming_soon" : "published";
+      const { data: prodRow, error: fetchErr } = await supabase
+        .from("catalog_products")
+        .select("details")
+        .eq("id", id)
+        .single();
+      if (fetchErr) throw new Error(fetchErr.message);
+
+      const currentDetails =
+        prodRow?.details && typeof prodRow.details === "object" ? { ...prodRow.details } : {};
+      currentDetails.status = nextStatus;
+
+      const { error: updateErr } = await supabase
+        .from("catalog_products")
+        .update({ details: currentDetails })
+        .eq("id", id);
+      if (updateErr) throw new Error(updateErr.message);
+    } else if (type === "product") {
       const { error: prodErr } = await supabase.from("catalog_products").update({ is_active }).eq("id", id);
       if (prodErr) throw new Error(prodErr.message);
       

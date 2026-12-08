@@ -10,6 +10,7 @@ export const translations = {
         legalities: "Legalities",
         social: "Social",
         seeMore: "SEE MORE",
+        comingSoon: "COMING SOON",
         // Cart
         back: "Back",
         shoppingBag: "Shopping Bag",
@@ -105,6 +106,7 @@ export const translations = {
         legalities: "القانونية",
         social: "تواصل معنا",
         seeMore: "شاهد المزيد",
+        comingSoon: "قريباً",
         // Cart
         back: "رجوع",
         shoppingBag: "حقيبة التسوق",

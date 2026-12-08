@@ -17,11 +17,16 @@ export default async function sitemap() {
       const supabase = getSupabaseAdmin();
       const { data: products } = await supabase
         .from("catalog_products")
-        .select("id, updated_at")
+        .select("id, updated_at, details")
         .eq("is_active", true);
 
-      if (products) {
-        const productRoutes = products.map((product) => ({
+      const publishedProducts = (products || []).filter(
+        (product) => product.details?.status !== "coming_soon"
+      );
+      const publishedProductIds = new Set(publishedProducts.map((p) => p.id));
+
+      if (publishedProducts.length > 0) {
+        const productRoutes = publishedProducts.map((product) => ({
           url: `${baseUrl}/?productId=${product.id}`,
           lastModified: new Date(product.updated_at || new Date()),
           changeFrequency: "weekly",
@@ -37,12 +42,14 @@ export default async function sitemap() {
         .eq("is_active", true);
 
       if (variants) {
-        const variantRoutes = variants.map((variant) => ({
-          url: `${baseUrl}/?productId=${variant.product_ref_id}&amp;variantId=${variant.id}`,
-          lastModified: new Date(variant.updated_at || new Date()),
-          changeFrequency: "weekly",
-          priority: 0.7,
-        }));
+        const variantRoutes = variants
+          .filter((variant) => publishedProductIds.has(variant.product_ref_id))
+          .map((variant) => ({
+            url: `${baseUrl}/?productId=${variant.product_ref_id}&amp;variantId=${variant.id}`,
+            lastModified: new Date(variant.updated_at || new Date()),
+            changeFrequency: "weekly",
+            priority: 0.7,
+          }));
         routes.push(...variantRoutes);
       }
     } catch (e) {

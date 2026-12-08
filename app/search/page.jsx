@@ -3,7 +3,7 @@ import { GET as getProducts } from "@/app/api/products/route";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
-import Image from "next/image"; // Note: Inkphyous codebase usually uses standard <img /> but let's stick to standard HTML img if that's what's used everywhere. Let's use <img> for consistency.
+import ProductImage from "@/components/ProductImage";
 
 export const metadata = {
   title: "Search Results | INKPHYOUS",
@@ -22,7 +22,9 @@ export default async function SearchPage({ searchParams }) {
     try {
       const res = await getProducts();
       const data = await res.json();
-      const allProducts = data.products || [];
+      const allProducts = (data.products || []).filter(
+        (p) => p.status !== "coming_soon" && p.isPublished !== false
+      );
       
       const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
       
@@ -62,6 +64,7 @@ export default async function SearchPage({ searchParams }) {
                  displayImage: v.mainImage || p.mainImage || p.main_image_url || p.variants?.[0]?.mainImage || "/logo.png",
                  displayName: v.name || `${p.name} - ${v.color}`,
                  displayCategory: p.category,
+                 displaySubcategory: p.subcategory,
                  displayPrice: v.priceINR || p.priceINR || p.price_inr,
               });
            });
@@ -73,6 +76,7 @@ export default async function SearchPage({ searchParams }) {
               displayImage: p.mainImage || p.main_image_url || p.variants?.[0]?.mainImage || "/logo.png",
               displayName: p.name,
               displayCategory: p.category,
+              displaySubcategory: p.subcategory,
               displayPrice: p.priceINR || p.price_inr,
            });
         }
@@ -130,9 +134,12 @@ export default async function SearchPage({ searchParams }) {
                     style={{ textDecoration: "none" }}
                   >
                     <div className="grid-view__image-container">
-                      <img 
-                        src={product.displayImage} 
-                        alt={`${product.displayName} - ${product.displayCategory || 'Apparel'} by INKPHYOUS`}
+                      <ProductImage
+                        src={product.displayImage}
+                        alt={`${product.displayName} - ${product.displayCategory || "Apparel"} by INKPHYOUS`}
+                        category={product.displayCategory}
+                        subcategory={product.displaySubcategory}
+                        name={product.displayName}
                         loading="lazy"
                         decoding="async"
                       />

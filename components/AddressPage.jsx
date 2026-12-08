@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useStore } from "./providers/StoreProvider";
 import AddressForm from "./AddressForm";
 import { ArrowLeft, MapPin, Plus, Check, Tag } from "lucide-react";
+import ProductImage from "./ProductImage";
 
 export default function AddressPage() {
   const router = useRouter();
@@ -386,7 +387,14 @@ export default function AddressPage() {
             <div className="address-page__summary-items">
               {cartItems.map((item, idx) => (
                 <div key={idx} className="address-page__summary-item">
-                  <img src={item.image} alt={item.name} className="address-page__summary-img" />
+                  <div className="address-page__summary-img" style={{ flexShrink: 0, overflow: "hidden" }}>
+                    <ProductImage
+                      src={item.image}
+                      alt={item.name}
+                      name={item.name}
+                      imgStyle={{ width: "100%", height: "100%", objectFit: "contain" }}
+                    />
+                  </div>
                   <div className="address-page__summary-details">
                     <p className="address-page__summary-name">{item.name}</p>
                     <p className="address-page__summary-meta">

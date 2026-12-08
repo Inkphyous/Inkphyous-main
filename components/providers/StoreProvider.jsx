@@ -7,14 +7,62 @@ import {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
 } from "react";
 import { buildProductsFromLocal } from "@/lib/catalog/composeProducts";
 import { translations } from "@/translations/translations";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { ref, onValue } from "firebase/database";
+import { markImageUrlLoaded } from "@/components/ProductImage";
+import { inferWearTypeFromStrings } from "@/components/ApparelSkeleton";
 
 const StoreContext = createContext();
+
+function preloadPrimaryCategoryImages(categoryProducts = []) {
+  if (typeof window === "undefined" || !Array.isArray(categoryProducts) || !categoryProducts.length) {
+    return Promise.resolve();
+  }
+  const urls = new Set();
+  for (const p of categoryProducts) {
+    if (p?.image) urls.add(p.image);
+    for (const v of p?.variants || []) {
+      const mainImg = v?.mainImage || v?.image;
+      if (mainImg) urls.add(mainImg);
+    }
+  }
+  const urlList = Array.from(urls);
+  if (!urlList.length) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    let settled = 0;
+    const total = urlList.length;
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+    const timer = setTimeout(finish, 4500);
+    const onSettle = () => {
+      settled += 1;
+      if (settled >= total) {
+        clearTimeout(timer);
+        finish();
+      }
+    };
+    for (const url of urlList) {
+      const img = new window.Image();
+      img.onload = () => {
+        markImageUrlLoaded(url);
+        onSettle();
+      };
+      img.onerror = onSettle;
+      img.src = url;
+    }
+  });
+}
 
 function normalizeProductSlug(value) {
   return String(value || "")
@@ -132,29 +180,64 @@ export function StoreProvider({ children }) {
   }, [wishlistItems]);
 
   const [categoriesData, setCategoriesData] = useState([]);
+  const [allSubcategoriesMeta, setAllSubcategoriesMeta] = useState([]);
   const [subcategoryOrder, setSubcategoryOrder] = useState({});
+  const [subcategoryTypes, setSubcategoryTypes] = useState({});
+  const [totalCategories, setTotalCategories] = useState(0);
+  const [loadedCategoryIndices, setLoadedCategoryIndices] = useState([]);
+  const [menuBarOpen, setMenuBarOpen] = useState(false);
+  const [menuFilter, setMenuFilter] = useState(null); // null | { type: "category" | "subcategory", value: string }
+
+  const loadedCategoryIndicesRef = useRef(new Set());
+  const inFlightCategoryFetchesRef = useRef(new Map());
 
   const categories = useMemo(() => {
     if (categoriesData.length > 0) {
-      const activeCats = [...categoriesData]
+      return [...categoriesData]
         .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
         .map((c) => c.name);
-      const prodCats = new Set(products.map((p) => p.category).filter(Boolean));
-      const result = activeCats.filter((c) => prodCats.has(c));
-      for (const cat of prodCats) {
-        if (!result.includes(cat)) result.push(cat);
-      }
-      return result;
     }
     const uniqueCats = [...new Set(products.map((p) => p.category).filter(Boolean))];
     return uniqueCats;
   }, [products, categoriesData]);
+
+  const getWearType = useCallback(
+    (subcategoryName, product = null) => {
+      const sub = subcategoryName || product?.subcategory || "";
+      const catObj = product?.category
+        ? categoriesData.find((c) => c.name === product.category)
+        : null;
+      const catId = catObj?.id;
+      if (catId && sub && subcategoryTypes[`${catId}|${sub}`]) {
+        return subcategoryTypes[`${catId}|${sub}`];
+      }
+      if (sub && subcategoryTypes[sub]) {
+        return subcategoryTypes[sub];
+      }
+      const metaMatch = allSubcategoriesMeta.find(
+        (m) => String(m.name).toLowerCase() === String(sub).toLowerCase()
+      );
+      if (metaMatch?.wearType) return metaMatch.wearType;
+      return inferWearTypeFromStrings({
+        subcategory: sub,
+        category: product?.category,
+        name: product?.name,
+      });
+    },
+    [categoriesData, subcategoryTypes, allSubcategoriesMeta]
+  );
 
   const categoryHierarchy = useMemo(() => {
     const map = new Map();
     for (const cat of categories) {
       map.set(cat, new Set());
     }
+    allSubcategoriesMeta.forEach((entry) => {
+      if (entry.category && entry.name) {
+        if (!map.has(entry.category)) map.set(entry.category, new Set());
+        map.get(entry.category).add(entry.name);
+      }
+    });
     products.forEach((p) => {
       const cat = p.category || "Uncategorized";
       if (!map.has(cat)) map.set(cat, new Set());
@@ -181,31 +264,51 @@ export function StoreProvider({ children }) {
         subcategories: sortedSubs,
       };
     });
-  }, [products, categories, categoriesData, subcategoryOrder]);
+  }, [products, categories, categoriesData, subcategoryOrder, allSubcategoriesMeta]);
 
-  // Auto-select first category and first subcategory when products load
+  const menuSubcategoriesByWear = useMemo(() => {
+    const tops = [];
+    const bottoms = [];
+    const seen = new Set();
+
+    const addSub = (subName, explicitWearType = null, catName = "") => {
+      const trimmed = String(subName || "").trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      const wt = explicitWearType || getWearType(trimmed, { category: catName, subcategory: trimmed });
+      if (wt === "bottom") bottoms.push(trimmed);
+      else tops.push(trimmed);
+    };
+
+    allSubcategoriesMeta.forEach((entry) => {
+      addSub(entry.name, entry.wearType, entry.category);
+    });
+    products.forEach((p) => {
+      if (p.subcategory) addSub(p.subcategory, null, p.category);
+    });
+
+    return { top: tops, bottom: bottoms };
+  }, [allSubcategoriesMeta, products, getWearType]);
+
+  // Auto-select first category on load, keeping subcategories set to All (null) by default
   useEffect(() => {
     if (categories.length > 0 && !activeCategoryState) {
-      const firstCat = categories[0];
-      setActiveCategoryState(firstCat);
-      const hierarchy = categoryHierarchy.find((c) => c.name === firstCat);
-      if (hierarchy && hierarchy.subcategories.length > 0 && !activeSubcategoryState) {
-        setActiveSubcategoryState(hierarchy.subcategories[0]);
-      }
+      setActiveCategoryState(categories[0]);
+      setActiveSubcategoryState(null);
     }
-  }, [categories, categoryHierarchy, activeCategoryState, activeSubcategoryState]);
-
-  // Auto-select first subcategory when category changes
-  useEffect(() => {
-    if (activeCategoryState && !activeSubcategoryState) {
-      const hierarchy = categoryHierarchy.find((c) => c.name === activeCategoryState);
-      if (hierarchy && hierarchy.subcategories.length > 0) {
-        setActiveSubcategoryState(hierarchy.subcategories[0]);
-      }
-    }
-  }, [activeCategoryState, activeSubcategoryState, categoryHierarchy]);
+  }, [categories, activeCategoryState]);
 
   const filteredProducts = useMemo(() => {
+    if (menuFilter?.type === "subcategory" && menuFilter.value) {
+      return products.filter(
+        (p) => String(p.subcategory || "").toLowerCase() === menuFilter.value.toLowerCase()
+      );
+    }
+    if (menuFilter?.type === "category" && menuFilter.value) {
+      return products.filter((p) => p.category === menuFilter.value);
+    }
     let list = products;
     if (activeCategory) {
       list = list.filter((p) => p.category === activeCategory);
@@ -216,7 +319,41 @@ export function StoreProvider({ children }) {
       );
     }
     return list;
-  }, [products, activeCategory, activeSubcategory]);
+  }, [products, activeCategory, activeSubcategory, menuFilter]);
+
+  const activeCategoryIndex = useMemo(() => {
+    if (!categories.length) return 0;
+    if (menuFilter?.type === "subcategory") {
+      const currentProd = filteredProducts[activeIndex] || filteredProducts[0];
+      if (currentProd?.category) {
+        const prodCatIdx = categories.indexOf(currentProd.category);
+        if (prodCatIdx !== -1) return prodCatIdx;
+      }
+    }
+    const idx = categories.indexOf(activeCategoryState);
+    return idx === -1 ? 0 : idx;
+  }, [categories, activeCategoryState, menuFilter, filteredProducts, activeIndex]);
+
+  const gridProducts = useMemo(() => {
+    if (menuFilter?.type === "subcategory" && menuFilter.value) {
+      return products.filter(
+        (p) => String(p.subcategory || "").toLowerCase() === menuFilter.value.toLowerCase()
+      );
+    }
+    if (menuFilter?.type === "category" && menuFilter.value) {
+      return products.filter((p) => p.category === menuFilter.value);
+    }
+    return products;
+  }, [products, menuFilter]);
+
+  const isCategoryLoaded = useCallback(
+    (catName) => {
+      const idx = categories.indexOf(catName);
+      if (idx === -1) return !productsLoading;
+      return loadedCategoryIndices.includes(idx);
+    },
+    [categories, loadedCategoryIndices, productsLoading]
+  );
 
   useEffect(() => {
     const fetchBanner = async () => {
@@ -300,14 +437,20 @@ export function StoreProvider({ children }) {
 
   const openProductById = useCallback(
     (productId, variantId = null, vacantLeft = true) => {
+      const product = products.find((p) => p.id === productId);
+      if (!product || product.status === "coming_soon" || product.isPublished === false) return;
       let fIdx = filteredProducts.findIndex((p) => p.id === productId);
       if (fIdx === -1) {
-        setActiveCategoryState("All");
-        fIdx = products.findIndex((p) => p.id === productId);
+        if (product.category) {
+          setActiveCategoryState(product.category);
+        }
+        setActiveSubcategoryState(null);
+        setMenuFilter(null);
+        const categoryList = products.filter((p) => p.category === product.category);
+        fIdx = categoryList.findIndex((p) => p.id === productId);
+        if (fIdx === -1) fIdx = 0;
       }
-      if (fIdx === -1) return;
 
-      const product = products.find((p) => p.id === productId);
       const colorIdx = colorMap[productId] || 0;
       const colorName = product.availableColors?.[colorIdx];
       let variant = variantId
@@ -521,53 +664,194 @@ export function StoreProvider({ children }) {
     [language]
   );
 
-  useEffect(() => {
-    let active = true;
-    const loadCatalog = async () => {
+  const fetchCategoryByIndex = useCallback(async (idx) => {
+    if (loadedCategoryIndicesRef.current.has(idx)) {
+      return { products: [], alreadyLoaded: true };
+    }
+    if (inFlightCategoryFetchesRef.current.has(idx)) {
+      return inFlightCategoryFetchesRef.current.get(idx);
+    }
+
+    const promise = (async () => {
       try {
-        const response = await fetch("/api/products", { cache: "no-store" });
+        const response = await fetch(`/api/products?categoryIndex=${idx}`, { cache: "no-store" });
         const data = await response.json();
-        if (!active) return;
-        if (response.ok && data?.success && Array.isArray(data.products) && data.products.length) {
-          setProducts(data.products);
-          if (Array.isArray(data.categories)) {
-            setCategoriesData(data.categories);
-          }
-          if (data.subcategoryOrder) {
-            setSubcategoryOrder(data.subcategoryOrder);
+        if (response.ok && data?.success) {
+          loadedCategoryIndicesRef.current.add(idx);
+          setLoadedCategoryIndices(Array.from(loadedCategoryIndicesRef.current));
+          if (Array.isArray(data.categories)) setCategoriesData(data.categories);
+          if (Array.isArray(data.allSubcategories)) setAllSubcategoriesMeta(data.allSubcategories);
+          if (data.subcategoryOrder) setSubcategoryOrder(data.subcategoryOrder);
+          if (data.subcategoryTypes) setSubcategoryTypes(data.subcategoryTypes);
+          if (typeof data.totalCategories === "number") setTotalCategories(data.totalCategories);
+          if (Array.isArray(data.products) && data.products.length) {
+            setProducts((prev) => {
+              const byId = new Map(prev.map((p) => [p.id, p]));
+              for (const p of data.products) {
+                byId.set(p.id, p);
+              }
+              return Array.from(byId.values());
+            });
           }
           setCatalogSource(data.source || "supabase");
-        } else {
+          return data;
+        }
+        return null;
+      } finally {
+        inFlightCategoryFetchesRef.current.delete(idx);
+      }
+    })();
+
+    inFlightCategoryFetchesRef.current.set(idx, promise);
+    return promise;
+  }, []);
+
+  const ensureCategoryLoaded = useCallback(
+    async (catName) => {
+      const idx = categories.indexOf(catName);
+      if (idx === -1) return;
+      if (!loadedCategoryIndicesRef.current.has(idx)) {
+        const data = await fetchCategoryByIndex(idx);
+        if (data?.products?.length) {
+          preloadPrimaryCategoryImages(data.products);
+        }
+      }
+    },
+    [categories, fetchCategoryByIndex]
+  );
+
+  const goToCategoryIndex = useCallback(
+    (idx) => {
+      if (!categories.length) return;
+      const clamped = Math.max(0, Math.min(idx, categories.length - 1));
+      const catName = categories[clamped];
+      setActiveCategoryState(catName);
+      setActiveSubcategoryState(null);
+      setMenuFilter(null);
+      setActiveIndex(0);
+      ensureCategoryLoaded(catName);
+    },
+    [categories, ensureCategoryLoaded]
+  );
+
+  const selectMenuCategory = useCallback(
+    (catName) => {
+      setActiveCategoryState(catName);
+      setActiveSubcategoryState(null);
+      setMenuFilter({ type: "category", value: catName });
+      setActiveIndex(0);
+      setMenuBarOpen(false);
+      ensureCategoryLoaded(catName);
+    },
+    [ensureCategoryLoaded]
+  );
+
+  const selectMenuSubcategory = useCallback(
+    (subName) => {
+      setActiveSubcategoryState(subName);
+      setMenuFilter({ type: "subcategory", value: subName });
+      setActiveIndex(0);
+      setMenuBarOpen(false);
+
+      const matchingEntries = allSubcategoriesMeta.filter(
+        (m) => String(m.name).toLowerCase() === String(subName).toLowerCase()
+      );
+      if (matchingEntries.length > 0) {
+        const currentMatches = matchingEntries.some((m) => m.category === activeCategoryState);
+        if (!currentMatches) {
+          setActiveCategoryState(matchingEntries[0].category);
+        }
+        matchingEntries.forEach((m) => ensureCategoryLoaded(m.category));
+      }
+    },
+    [allSubcategoriesMeta, activeCategoryState, ensureCategoryLoaded]
+  );
+
+  const resetMenuFilter = useCallback(() => {
+    setMenuFilter(null);
+    setActiveSubcategoryState(null);
+    setActiveIndex(0);
+    setMenuBarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadCatalogSequentially = async () => {
+      try {
+        const isDeepLinkOrSubpage =
+          typeof window !== "undefined" &&
+          (new URLSearchParams(window.location.search).has("productId") ||
+            new URLSearchParams(window.location.search).has("variantId") ||
+            sessionStorage.getItem("inkViewMode") === "pdp" ||
+            window.location.pathname !== "/");
+
+        if (isDeepLinkOrSubpage) {
+          const response = await fetch("/api/products", { cache: "no-store" });
+          const data = await response.json();
+          if (!active) return;
+          if (response.ok && data?.success && Array.isArray(data.products) && data.products.length) {
+            setProducts(data.products);
+            if (Array.isArray(data.categories)) setCategoriesData(data.categories);
+            if (Array.isArray(data.allSubcategories)) setAllSubcategoriesMeta(data.allSubcategories);
+            if (data.subcategoryOrder) setSubcategoryOrder(data.subcategoryOrder);
+            if (data.subcategoryTypes) setSubcategoryTypes(data.subcategoryTypes);
+            const total = data.totalCategories || (data.categories || []).length || 1;
+            setTotalCategories(total);
+            for (let i = 0; i < total; i++) loadedCategoryIndicesRef.current.add(i);
+            setLoadedCategoryIndices(Array.from(loadedCategoryIndicesRef.current));
+            setCatalogSource(data.source || "supabase");
+          } else {
+            setProducts(buildProductsFromLocal());
+            setCatalogSource("local-fallback");
+          }
+          setProductsLoading(false);
+          return;
+        }
+
+        // 1. Load Category 0 first
+        const firstData = await fetchCategoryByIndex(0);
+        if (!active) return;
+
+        if (!firstData || !firstData.success) {
           setProducts(buildProductsFromLocal());
           setCatalogSource("local-fallback");
+          setProductsLoading(false);
+          return;
+        }
+
+        setProductsLoading(false);
+
+        // 2. Load primary images of Category 0 before fetching Category 1 (excluding PDP gallery images)
+        await preloadPrimaryCategoryImages(firstData.products || []);
+        if (!active) return;
+
+        // 3. Sequentially load Category 1, 2, ... each waiting for previous category primary images
+        const total = firstData.totalCategories || (firstData.categories || []).length || 1;
+        for (let idx = 1; idx < total; idx++) {
+          if (!active) return;
+          const catData = await fetchCategoryByIndex(idx);
+          if (!active) return;
+          if (catData && !catData.alreadyLoaded && Array.isArray(catData.products)) {
+            await preloadPrimaryCategoryImages(catData.products);
+          }
         }
       } catch {
         if (!active) return;
         setProducts(buildProductsFromLocal());
         setCatalogSource("local-fallback");
-      } finally {
-        if (active) setProductsLoading(false);
+        setProductsLoading(false);
       }
     };
 
-    loadCatalog();
+    loadCatalogSequentially();
     return () => {
       active = false;
     };
-  }, []);
+  }, [fetchCategoryByIndex]);
 
   useEffect(() => {
-    setColorMap((prev) => {
-      const next = {};
-      products.forEach((_, i) => {
-        next[i] = Number.isInteger(prev[i]) ? prev[i] : 0;
-      });
-      return next;
-    });
-    setActiveIndex((prev) => {
-      if (!products.length) return 0;
-      return Math.min(prev, products.length - 1);
-    });
+    setColorMap((prev) => ({ ...prev }));
   }, [products]);
 
   const addToCart = useCallback(
@@ -768,6 +1052,7 @@ export function StoreProvider({ children }) {
     viewMode,
     switchView,
     openPDP,
+    openProductById,
     closePDP,
     openPDPByVariantId,
     openPDPByProductAndVariant,
@@ -828,6 +1113,19 @@ export function StoreProvider({ children }) {
     activeSubcategory,
     setActiveSubcategory,
     categoryHierarchy,
+    gridProducts,
+    menuBarOpen,
+    setMenuBarOpen,
+    menuFilter,
+    selectMenuCategory,
+    selectMenuSubcategory,
+    resetMenuFilter,
+    menuSubcategoriesByWear,
+    activeCategoryIndex,
+    goToCategoryIndex,
+    isCategoryLoaded,
+    getWearType,
+    totalCategories,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

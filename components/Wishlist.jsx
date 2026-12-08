@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { useStore } from "./providers/StoreProvider";
+import ProductImage from "./ProductImage";
 
 export default function Wishlist() {
   const router = useRouter();
@@ -97,7 +98,13 @@ export default function Wishlist() {
                     className="cart-item__image"
                     onClick={() => router.push(`/?variantId=${encodeURIComponent(item.productId)}`)}
                   >
-                    <img src={item.imageUrl || item.image} alt={item.name} />
+                    <ProductImage
+                      src={item.imageUrl || item.image}
+                      alt={item.name}
+                      subcategory={product?.subcategory}
+                      category={product?.category}
+                      name={item.name}
+                    />
                   </button>
                   <div className="cart-item__details">
                     <button

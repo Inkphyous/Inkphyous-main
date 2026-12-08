@@ -6,6 +6,7 @@ import { useStore } from "./providers/StoreProvider";
 import { ArrowLeft, Printer, Heart, Plus, X, ChevronDown } from "lucide-react";
 import { motion } from "framer-motion";
 import { useEffect } from "react";
+import ProductImage from "./ProductImage";
 
 const Cart = () => {
   const router = useRouter();
@@ -160,7 +161,7 @@ const Cart = () => {
                   className="cart-item__image"
                     onClick={() => router.push(`/?productId=${item.productRefId}&variantId=${encodeURIComponent(item.id)}`)}
                 >
-                  <img src={item.image} alt={item.name} />
+                  <ProductImage src={item.image} alt={item.name} name={item.name} />
                 </button>
 
                 {/* Product Details */}

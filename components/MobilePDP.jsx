@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { Heart, ShoppingCart, ChevronDown, Share2 } from "lucide-react";
 import { useStore } from "./providers/StoreProvider";
+import ProductImage from "./ProductImage";
 
 /*
  * MobilePDP — Pure content component (NO portal, NO overlay).
@@ -169,7 +170,7 @@ export default function MobilePDP({
   onLightbox,
   onNotify,
 }) {
-  const { isWishlisted, toggleWishlist, t, language } = useStore();
+  const { isWishlisted, toggleWishlist, t, language, getWearType } = useStore();
   const [activeAccordion, setActiveAccordion] = useState(null);
   const wishlisted = isWishlisted(variant.id);
 
@@ -529,12 +530,16 @@ export default function MobilePDP({
               backgroundColor: "#f5f5f5",
             }}
           >
-            <img
+            <ProductImage
               src={img}
               alt={`${product.name} preview ${idx + 1}`}
+              wearType={getWearType(product?.subcategory, product)}
+              category={product?.category}
+              subcategory={product?.subcategory}
+              name={product?.name}
               loading="lazy"
               decoding="async"
-              style={{
+              imgStyle={{
                 width: "100%",
                 height: "100%",
                 objectFit: "cover",
